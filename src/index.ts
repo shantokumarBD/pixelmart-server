@@ -1,9 +1,24 @@
+import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
+import helmet from "helmet";
 import mongoose from "mongoose";
 import { connectDB } from "./configs/db.js";
 import { env } from "./configs/env.js";
+import { globalErrorHandler } from "./middlewares/globalErrorHandler.js";
+import { notFound } from "./middlewares/notFound.js";
+import { sendResponse } from "./utils/sendResponse.js";
 
 const app = express();
+
+app.set("trust proxy", env.TRUST_PROXY);
+app.use(helmet());
+app.use(
+  cors({
+    origin: env.FRONTEND_URL,
+    credentials: true,
+  })
+);
+app.use(express.json({ limit: env.JSON_BODY_LIMIT }));
 
 app.use(async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
@@ -22,15 +37,27 @@ app.use(async (_req: Request, res: Response, next: NextFunction): Promise<void> 
 app.get("/api/health", (_req: Request, res: Response): void => {
   const dbReady = mongoose.connection.readyState === 1;
 
-  res.status(dbReady ? 200 : 503).json({
-    success: dbReady,
-    message: dbReady ? "PixelMart server healthy" : "Database not ready",
+  if (!dbReady) {
+    res.status(503).json({
+      success: false,
+      message: "Database not ready",
+      code: "DB_UNAVAILABLE",
+      details: [],
+    });
+    return;
+  }
+
+  sendResponse(res, {
+    message: "PixelMart server healthy",
     data: {
-      status: dbReady ? "ok" : "degraded",
+      status: "ok",
       environment: env.NODE_ENV,
     },
   });
 });
+
+app.use(notFound);
+app.use(globalErrorHandler);
 
 if (process.env.VERCEL !== "1") {
   app.listen(env.PORT, (): void => {
