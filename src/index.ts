@@ -1,6 +1,6 @@
 import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
-import helmet from "helmet";
+import * as helmetModule from "helmet";
 import mongoose from "mongoose";
 import { connectDB } from "./configs/db.js";
 import { env } from "./configs/env.js";
@@ -8,6 +8,7 @@ import { globalErrorHandler } from "./middlewares/globalErrorHandler.js";
 import { notFound } from "./middlewares/notFound.js";
 import { sendResponse } from "./utils/sendResponse.js";
 
+const helmet = helmetModule.default;
 const app = express();
 
 app.set("trust proxy", env.TRUST_PROXY);
