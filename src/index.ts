@@ -11,6 +11,7 @@ import { connectDB } from "./configs/db.js";
 import { env } from "./configs/env.js";
 import { globalErrorHandler } from "./middlewares/globalErrorHandler.js";
 import { notFound } from "./middlewares/notFound.js";
+import { userRouter } from "./modules/users/user.route.js";
 import { sendResponse } from "./utils/sendResponse.js";
 
 type HelmetMiddleware = (options?: Readonly<HelmetOptions>) => RequestHandler;
@@ -22,7 +23,7 @@ app.set("trust proxy", env.TRUST_PROXY);
 app.use(helmet());
 app.use(
   cors({
-    origin: env.FRONTEND_URL,
+    origin: env.FRONTEND_URL.replace(/\/+$/, ""),
     credentials: true,
   })
 );
@@ -63,6 +64,8 @@ app.get("/api/health", (_req: Request, res: Response): void => {
     },
   });
 });
+
+app.use("/api/users", userRouter);
 
 app.use(notFound);
 app.use(globalErrorHandler);
