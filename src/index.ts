@@ -13,6 +13,7 @@ import { globalErrorHandler } from "./middlewares/globalErrorHandler.js";
 import { notFound } from "./middlewares/notFound.js";
 import { categoryRouter } from "./modules/categories/category.route.js";
 import { productRouter } from "./modules/products/product.route.js";
+import { uploadRouter } from "./modules/uploads/upload.route.js";
 import { userRouter } from "./modules/users/user.route.js";
 import { sendResponse } from "./utils/sendResponse.js";
 
@@ -70,6 +71,7 @@ app.get("/api/health", (_req: Request, res: Response): void => {
 app.use("/api/users", userRouter);
 app.use("/api/categories", categoryRouter);
 app.use("/api/products", productRouter);
+app.use("/api/uploads", uploadRouter);
 
 app.use(notFound);
 app.use(globalErrorHandler);
