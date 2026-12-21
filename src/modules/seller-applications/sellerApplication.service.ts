@@ -41,7 +41,7 @@ export async function submitSellerApplication(
     );
   }
 
-  if (user.sellerApplication.status === "PENDING") {
+  if (user.sellerApplication?.status === "PENDING") {
     throw new AppError(
       409,
       "Your seller application is already pending review",
@@ -113,7 +113,7 @@ export async function reviewSellerApplication(
     throw new AppError(404, "Applicant not found", "NOT_FOUND");
   }
 
-  if (user.sellerApplication.status !== "PENDING") {
+  if (user.sellerApplication?.status !== "PENDING") {
     throw new AppError(
       400,
       "Only pending applications can be reviewed",

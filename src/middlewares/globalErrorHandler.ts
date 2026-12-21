@@ -3,6 +3,24 @@ import { ZodError } from "zod";
 import { env } from "../configs/env.js";
 import { AppError, type ErrorDetail } from "../utils/AppError.js";
 
+function isInvalidJsonError(err: unknown): boolean {
+  return (
+    err instanceof SyntaxError &&
+    "status" in err &&
+    (err as { status?: unknown }).status === 400 &&
+    "body" in err
+  );
+}
+
+function isDuplicateKeyError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: unknown }).code === 11000
+  );
+}
+
 export function globalErrorHandler(
   err: unknown,
   _req: Request,
@@ -27,6 +45,18 @@ export function globalErrorHandler(
       field: issue.path.join("."),
       message: issue.message,
     }));
+  } else if (isInvalidJsonError(err)) {
+    statusCode = 400;
+    message = "Invalid JSON request body";
+    code = "VALIDATION_ERROR";
+  } else if (err instanceof Error && err.name === "CastError") {
+    statusCode = 400;
+    message = "Invalid identifier format";
+    code = "VALIDATION_ERROR";
+  } else if (isDuplicateKeyError(err)) {
+    statusCode = 409;
+    message = "Resource already exists";
+    code = "CONFLICT";
   } else if (err instanceof Error && env.NODE_ENV !== "production") {
     message = err.message;
   }

@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import mongoose from "mongoose";
+import { cloudinary } from "../../configs/cloudinary.js";
+import { MAX_PRODUCT_FILE_BYTES } from "../../constants/domain.js";
 import { Category } from "../../models/category.model.js";
 import { Order } from "../../models/order.model.js";
 import { Product } from "../../models/product.model.js";
@@ -24,11 +26,49 @@ function getSortOrder(sort: ListProductsQuery["sort"]): Record<string, 1 | -1> {
   return { createdAt: -1 };
 }
 
+async function verifyPrivateProductFile(storageKey: string): Promise<number> {
+  if (!storageKey.startsWith("pixelmart/product-files/")) {
+    throw new AppError(
+      400,
+      "Invalid deliverable storage location",
+      "VALIDATION_ERROR"
+    );
+  }
+
+  try {
+    const resource = (await cloudinary.api.resource(storageKey, {
+      resource_type: "raw",
+      type: "authenticated",
+    })) as { bytes?: number };
+
+    const bytes = resource.bytes ?? 0;
+    if (bytes <= 0 || bytes > MAX_PRODUCT_FILE_BYTES) {
+      throw new AppError(
+        400,
+        "Deliverable file size must be between 1 byte and 10 MB",
+        "VALIDATION_ERROR"
+      );
+    }
+
+    return bytes;
+  } catch (error: unknown) {
+    if (error instanceof AppError) {
+      throw error;
+    }
+    throw new AppError(
+      400,
+      "Uploaded deliverable file could not be verified in storage",
+      "VALIDATION_ERROR"
+    );
+  }
+}
+
 export async function listPublicProducts(query: ListProductsQuery): Promise<{
   products: unknown[];
   meta: PaginationMeta;
 }> {
   const filter: Record<string, unknown> = { status: "APPROVED" };
+  const andConditions: Record<string, unknown>[] = [];
 
   // Hide products from blocked sellers
   const blockedSellerIds = await User.find({ status: "BLOCKED" }).distinct("_id");
@@ -68,10 +108,16 @@ export async function listPublicProducts(query: ListProductsQuery): Promise<{
   }
 
   if (query.minPrice !== undefined || query.maxPrice !== undefined) {
-    const priceFilter: Record<string, number> = {};
-    if (query.minPrice !== undefined) priceFilter.$gte = query.minPrice;
-    if (query.maxPrice !== undefined) priceFilter.$lte = query.maxPrice;
-    filter.price = priceFilter;
+    const priceRange: Record<string, number> = {};
+    if (query.minPrice !== undefined) priceRange.$gte = query.minPrice;
+    if (query.maxPrice !== undefined) priceRange.$lte = query.maxPrice;
+
+    andConditions.push({
+      $or: [
+        { discountPrice: { $ne: null, ...priceRange } },
+        { discountPrice: null, price: priceRange },
+      ],
+    });
   }
 
   if (query.rating !== undefined && query.rating > 0) {
@@ -80,14 +126,20 @@ export async function listPublicProducts(query: ListProductsQuery): Promise<{
 
   if (query.search) {
     const regex = new RegExp(escapeRegex(query.search), "i");
-    filter.$or = [
-      { title: regex },
-      { shortDescription: regex },
-      { sellerName: regex },
-      { categoryName: regex },
-      { tags: regex },
-      { fileType: regex },
-    ];
+    andConditions.push({
+      $or: [
+        { title: regex },
+        { shortDescription: regex },
+        { sellerName: regex },
+        { categoryName: regex },
+        { tags: regex },
+        { fileType: regex },
+      ],
+    });
+  }
+
+  if (andConditions.length > 0) {
+    filter.$and = andConditions;
   }
 
   const skip = (query.page - 1) * query.limit;
@@ -190,12 +242,12 @@ export async function createSellerProduct(
   sellerName: string,
   body: CreateProductInput
 ) {
-  const category = await Category.findOne({
-    _id: body.categoryId,
-    isActive: true,
-  })
-    .select("_id name")
-    .lean();
+  const [category, verifiedFileSizeBytes] = await Promise.all([
+    Category.findOne({ _id: body.categoryId, isActive: true })
+      .select("_id name")
+      .lean(),
+    verifyPrivateProductFile(body.storageKey),
+  ]);
 
   if (!category) {
     throw new AppError(
@@ -218,7 +270,7 @@ export async function createSellerProduct(
     previewUrls: body.previewUrls,
     storageKey: body.storageKey,
     fileType: body.fileType,
-    fileSizeBytes: body.fileSizeBytes,
+    fileSizeBytes: verifiedFileSizeBytes,
     price: body.price,
     discountPrice: body.discountPrice ?? null,
     tags: body.tags.map((tag) => tag.toLowerCase()),
@@ -284,7 +336,13 @@ export async function updateSellerProduct(
     product.categoryName = category.name;
   }
 
+  let verifiedFileSizeBytes: number | undefined;
+  if (body.storageKey !== undefined && body.storageKey !== product.storageKey) {
+    verifiedFileSizeBytes = await verifyPrivateProductFile(body.storageKey);
+  }
+
   const needsReapproval =
+    product.status === "REJECTED" ||
     body.title !== undefined ||
     body.categoryId !== undefined ||
     body.price !== undefined ||
@@ -300,7 +358,9 @@ export async function updateSellerProduct(
   if (body.previewUrls !== undefined) product.previewUrls = body.previewUrls;
   if (body.storageKey !== undefined) product.storageKey = body.storageKey;
   if (body.fileType !== undefined) product.fileType = body.fileType;
-  if (body.fileSizeBytes !== undefined) product.fileSizeBytes = body.fileSizeBytes;
+  if (verifiedFileSizeBytes !== undefined) {
+    product.fileSizeBytes = verifiedFileSizeBytes;
+  }
   if (body.price !== undefined) product.price = body.price;
   if (body.discountPrice !== undefined) product.discountPrice = body.discountPrice;
   if (body.tags !== undefined) product.tags = body.tags.map((tag) => tag.toLowerCase());
