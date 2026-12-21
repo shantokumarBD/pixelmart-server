@@ -1,8 +1,19 @@
 import type { Request, Response } from "express";
 import { AppError } from "../../utils/AppError.js";
 import { sendResponse } from "../../utils/sendResponse.js";
-import { getUserById, updateUserById } from "./user.service.js";
-import type { UpdateMeInput } from "./user.validation.js";
+import {
+  getUserById,
+  listUsers,
+  updateUserById,
+  updateUserRole,
+  updateUserStatus,
+} from "./user.service.js";
+import {
+  listUsersQuerySchema,
+  type UpdateMeInput,
+  type UpdateUserRoleInput,
+  type UpdateUserStatusInput,
+} from "./user.validation.js";
 
 export async function getMe(req: Request, res: Response): Promise<void> {
   if (!req.user) {
@@ -25,6 +36,53 @@ export async function updateMe(req: Request, res: Response): Promise<void> {
 
   sendResponse(res, {
     message: "Profile updated successfully",
+    data: updated,
+  });
+}
+
+export async function getAllUsers(req: Request, res: Response): Promise<void> {
+  const query = listUsersQuerySchema.parse(req.query);
+  const result = await listUsers(query);
+
+  sendResponse(res, {
+    data: result.users,
+    meta: result.meta,
+  });
+}
+
+export async function getSingleUser(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const user = await getUserById(String(req.params.id));
+
+  sendResponse(res, {
+    data: user,
+  });
+}
+
+export async function changeUserRole(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const body = req.body as UpdateUserRoleInput;
+  const updated = await updateUserRole(String(req.params.id), body.role);
+
+  sendResponse(res, {
+    message: "User role updated successfully",
+    data: updated,
+  });
+}
+
+export async function changeUserStatus(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const body = req.body as UpdateUserStatusInput;
+  const updated = await updateUserStatus(String(req.params.id), body.status);
+
+  sendResponse(res, {
+    message: "User status updated successfully",
     data: updated,
   });
 }

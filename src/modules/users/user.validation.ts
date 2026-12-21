@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { USER_ROLES, USER_STATUSES } from "../../constants/domain.js";
 
 const httpUrlSchema = z
   .string()
@@ -34,4 +35,27 @@ export const updateMeSchema = z
   })
   .strict();
 
+export const listUsersQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  role: z.enum(USER_ROLES).optional(),
+  status: z.enum(USER_STATUSES).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(12),
+});
+
+export const updateUserRoleSchema = z
+  .object({
+    role: z.enum(USER_ROLES),
+  })
+  .strict();
+
+export const updateUserStatusSchema = z
+  .object({
+    status: z.enum(USER_STATUSES),
+  })
+  .strict();
+
 export type UpdateMeInput = z.infer<typeof updateMeSchema>;
+export type ListUsersQuery = z.infer<typeof listUsersQuerySchema>;
+export type UpdateUserRoleInput = z.infer<typeof updateUserRoleSchema>;
+export type UpdateUserStatusInput = z.infer<typeof updateUserStatusSchema>;

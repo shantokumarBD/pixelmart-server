@@ -1,12 +1,40 @@
 import { Router } from "express";
-import { verifyToken } from "../../middlewares/auth.js";
+import { verifyAdmin, verifyToken } from "../../middlewares/auth.js";
 import { validateBody } from "../../middlewares/validateRequest.js";
-import { getMe, updateMe } from "./user.controller.js";
-import { updateMeSchema } from "./user.validation.js";
+import {
+  changeUserRole,
+  changeUserStatus,
+  getAllUsers,
+  getMe,
+  getSingleUser,
+  updateMe,
+} from "./user.controller.js";
+import {
+  updateMeSchema,
+  updateUserRoleSchema,
+  updateUserStatusSchema,
+} from "./user.validation.js";
 
 const userRouter = Router();
 
 userRouter.get("/me", verifyToken, getMe);
 userRouter.patch("/me", verifyToken, validateBody(updateMeSchema), updateMe);
+
+userRouter.get("/", verifyToken, verifyAdmin, getAllUsers);
+userRouter.get("/:id", verifyToken, verifyAdmin, getSingleUser);
+userRouter.patch(
+  "/:id/role",
+  verifyToken,
+  verifyAdmin,
+  validateBody(updateUserRoleSchema),
+  changeUserRole
+);
+userRouter.patch(
+  "/:id/status",
+  verifyToken,
+  verifyAdmin,
+  validateBody(updateUserStatusSchema),
+  changeUserStatus
+);
 
 export { userRouter };
