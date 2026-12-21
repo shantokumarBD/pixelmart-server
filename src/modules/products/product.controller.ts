@@ -10,9 +10,16 @@ import {
   updateSellerProduct,
 } from "./product.service.js";
 import {
+  archiveProduct,
+  listAdminProducts,
+  moderateProduct,
+} from "./productAdmin.service.js";
+import {
   type CreateProductInput,
+  listAdminProductsQuerySchema,
   listProductsQuerySchema,
   listSellerProductsQuerySchema,
+  type ModerateProductInput,
   type UpdateProductInput,
 } from "./product.validation.js";
 
@@ -64,6 +71,19 @@ export async function getSellerProducts(
   });
 }
 
+export async function getAdminProducts(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const query = listAdminProductsQuerySchema.parse(req.query);
+  const result = await listAdminProducts(query);
+
+  sendResponse(res, {
+    data: result.products,
+    meta: result.meta,
+  });
+}
+
 export async function createProduct(
   req: Request,
   res: Response
@@ -108,6 +128,50 @@ export async function updateProduct(
 
   sendResponse(res, {
     message: "Product updated successfully",
+    data: product,
+  });
+}
+
+export async function moderateAdminProduct(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "Authentication required", "AUTH_MISSING_TOKEN");
+  }
+
+  const body = req.body as ModerateProductInput;
+  const product = await moderateProduct(
+    String(req.params.id),
+    req.user.id,
+    body
+  );
+
+  sendResponse(res, {
+    message:
+      body.action === "APPROVE"
+        ? "Product approved and published"
+        : "Product rejected",
+    data: product,
+  });
+}
+
+export async function archiveSellerOrAdminProduct(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "Authentication required", "AUTH_MISSING_TOKEN");
+  }
+
+  const product = await archiveProduct(
+    String(req.params.id),
+    req.user.id,
+    req.user.role
+  );
+
+  sendResponse(res, {
+    message: "Product archived successfully",
     data: product,
   });
 }

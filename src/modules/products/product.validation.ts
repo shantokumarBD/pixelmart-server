@@ -46,6 +46,32 @@ export const listSellerProductsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(12),
 });
 
+export const listAdminProductsQuerySchema = z.object({
+  status: z.enum(PRODUCT_STATUSES).optional(),
+  search: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(12),
+});
+
+export const moderateProductSchema = z
+  .object({
+    action: z.enum(["APPROVE", "REJECT"]),
+    rejectionReason: z
+      .string()
+      .trim()
+      .min(5, "Rejection reason must be at least 5 characters")
+      .max(300, "Rejection reason cannot exceed 300 characters")
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (data) => data.action !== "REJECT" || Boolean(data.rejectionReason),
+    {
+      message: "Rejection reason is required when rejecting a product",
+      path: ["rejectionReason"],
+    }
+  );
+
 export const createProductSchema = z
   .object({
     title: z.string().trim().min(3).max(120),
@@ -92,5 +118,7 @@ export const updateProductSchema = z
 
 export type ListProductsQuery = z.infer<typeof listProductsQuerySchema>;
 export type ListSellerProductsQuery = z.infer<typeof listSellerProductsQuerySchema>;
+export type ListAdminProductsQuery = z.infer<typeof listAdminProductsQuerySchema>;
+export type ModerateProductInput = z.infer<typeof moderateProductSchema>;
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;

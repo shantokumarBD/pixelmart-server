@@ -1,16 +1,20 @@
 import { Router } from "express";
-import { requireRole, verifyToken } from "../../middlewares/auth.js";
+import { requireRole, verifyAdmin, verifyToken } from "../../middlewares/auth.js";
 import { validateBody } from "../../middlewares/validateRequest.js";
 import {
+  archiveSellerOrAdminProduct,
   createProduct,
   deleteOrArchiveProduct,
+  getAdminProducts,
   getProductBySlug,
   getPublicProducts,
   getSellerProducts,
+  moderateAdminProduct,
   updateProduct,
 } from "./product.controller.js";
 import {
   createProductSchema,
+  moderateProductSchema,
   updateProductSchema,
 } from "./product.validation.js";
 
@@ -18,6 +22,7 @@ const productRouter = Router();
 
 productRouter.get("/", getPublicProducts);
 productRouter.get("/mine", verifyToken, requireRole("SELLER"), getSellerProducts);
+productRouter.get("/admin", verifyToken, verifyAdmin, getAdminProducts);
 productRouter.get("/:slug", getProductBySlug);
 
 productRouter.post(
@@ -26,6 +31,19 @@ productRouter.post(
   requireRole("SELLER"),
   validateBody(createProductSchema),
   createProduct
+);
+productRouter.patch(
+  "/:id/moderation",
+  verifyToken,
+  verifyAdmin,
+  validateBody(moderateProductSchema),
+  moderateAdminProduct
+);
+productRouter.patch(
+  "/:id/archive",
+  verifyToken,
+  requireRole("SELLER", "ADMIN"),
+  archiveSellerOrAdminProduct
 );
 productRouter.patch(
   "/:id",
