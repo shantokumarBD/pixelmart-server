@@ -11,6 +11,9 @@ import {
   type OrderItemsInput,
 } from "./order.validation.js";
 
+import { getSellerSales, listAdminOrders } from "./orderAnalytics.service.js";
+
+
 export async function previewOrderHandler(
   req: Request,
   res: Response
@@ -68,4 +71,28 @@ export async function getMyOrdersHandler(
     data: result.orders,
     meta: result.meta,
   });
+}
+
+export async function getSellerSalesHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "Authentication required", "AUTH_MISSING_TOKEN");
+  }
+
+  const query = listOrdersQuerySchema.parse(req.query);
+  const { sales, meta } = await getSellerSales(req.user.id, query);
+
+  sendResponse(res, { data: sales, meta });
+}
+
+export async function getAdminOrdersHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const query = listOrdersQuerySchema.parse(req.query);
+  const { orders, meta } = await listAdminOrders(query);
+
+  sendResponse(res, { data: orders, meta });
 }

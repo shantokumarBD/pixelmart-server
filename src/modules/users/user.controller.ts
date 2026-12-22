@@ -15,6 +15,11 @@ import {
   type UpdateUserStatusInput,
 } from "./user.validation.js";
 
+import {
+  getPublicSellerProfile,
+  listPublicCreators,
+} from "./creator.service.js";
+
 export async function getMe(req: Request, res: Response): Promise<void> {
   if (!req.user) {
     throw new AppError(401, "Authentication required", "AUTH_MISSING_TOKEN");
@@ -85,4 +90,25 @@ export async function changeUserStatus(
     message: "User status updated successfully",
     data: updated,
   });
+}
+
+export async function getPublicCreatorsHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const rawLimit = Number(req.query.limit ?? 6);
+  const limit = Number.isFinite(rawLimit) ? rawLimit : 6;
+  const data = await listPublicCreators(limit);
+
+  sendResponse(res, { data });
+}
+
+export async function getPublicSellerProfileHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const sellerId = String(req.params.id ?? "").trim();
+  const data = await getPublicSellerProfile(sellerId);
+
+  sendResponse(res, { data });
 }

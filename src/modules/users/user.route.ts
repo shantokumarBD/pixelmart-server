@@ -6,6 +6,8 @@ import {
   changeUserStatus,
   getAllUsers,
   getMe,
+  getPublicCreatorsHandler,
+  getPublicSellerProfileHandler,
   getSingleUser,
   updateMe,
 } from "./user.controller.js";
@@ -16,6 +18,10 @@ import {
 } from "./user.validation.js";
 
 const userRouter = Router();
+
+// Public routes (MUST stay before dynamic /:id)
+userRouter.get("/creators", getPublicCreatorsHandler);
+userRouter.get("/sellers/:id", getPublicSellerProfileHandler);
 
 userRouter.get("/me", verifyToken, getMe);
 userRouter.patch("/me", verifyToken, validateBody(updateMeSchema), updateMe);

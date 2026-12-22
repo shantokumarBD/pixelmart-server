@@ -1,9 +1,16 @@
 import { Router } from "express";
-import { requireRole, verifyBuyer, verifyToken } from "../../middlewares/auth.js";
+import {
+  requireRole,
+  verifyAdmin,
+  verifyBuyer,
+  verifyToken,
+} from "../../middlewares/auth.js";
 import { validateBody } from "../../middlewares/validateRequest.js";
 import {
   createOrderHandler,
+  getAdminOrdersHandler,
   getMyOrdersHandler,
+  getSellerSalesHandler,
   previewOrderHandler,
 } from "./order.controller.js";
 import { orderItemsInputSchema } from "./order.validation.js";
@@ -32,5 +39,14 @@ orderRouter.get(
   requireRole("BUYER", "SELLER"),
   getMyOrdersHandler
 );
+
+orderRouter.get(
+  "/seller",
+  verifyToken,
+  requireRole("SELLER"),
+  getSellerSalesHandler
+);
+
+orderRouter.get("/admin", verifyToken, verifyAdmin, getAdminOrdersHandler);
 
 export { orderRouter };
