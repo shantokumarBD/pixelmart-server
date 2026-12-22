@@ -19,13 +19,14 @@ const envSchema = z.object({
   CLOUDINARY_API_SECRET: z.string().min(1, "CLOUDINARY_API_SECRET is required"),
   STRIPE_SECRET_KEY: z.string().min(1, "STRIPE_SECRET_KEY is required"),
   STRIPE_WEBHOOK_SECRET: z.string().min(1, "STRIPE_WEBHOOK_SECRET is required"),
+  GEMINI_API_KEY: z.string().trim().optional().default(""),
 });
 
 const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
   const details = parsed.error.issues.map(
-    (issue) => `${issue.path.join(".")}: ${issue.message}`,
+    (issue) => `${issue.path.join(".")}: ${issue.message}`
   );
   console.error("Invalid environment variables:", details);
   process.exit(1);
