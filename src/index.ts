@@ -22,6 +22,7 @@ import { userRouter } from "./modules/users/user.route.js";
 import { sendResponse } from "./utils/sendResponse.js";
 import { downloadRouter } from "./modules/downloads/download.route.js";
 import { reviewRouter } from "./modules/reviews/review.route.js";
+import { dashboardRouter } from "./modules/dashboards/dashboard.route.js";
 
 type HelmetMiddleware = (options?: Readonly<HelmetOptions>) => RequestHandler;
 const helmet = helmetImport as unknown as HelmetMiddleware;
@@ -91,7 +92,7 @@ app.use("/api/orders", orderRouter);
 app.use("/api/payments", paymentRouter);
 app.use("/api/downloads", downloadRouter);
 app.use("/api/reviews", reviewRouter);
-
+app.use("/api/dashboards", dashboardRouter);
 
 app.use(notFound);
 app.use(globalErrorHandler);
