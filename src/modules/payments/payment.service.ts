@@ -188,7 +188,7 @@ export async function getCheckoutStatus(
   buyerId: string,
   stripeSessionId: string
 ) {
-  const payment = await Payment.findOne({
+  let payment = await Payment.findOne({
     stripeSessionId,
     buyerId: new mongoose.Types.ObjectId(buyerId),
   })
@@ -197,6 +197,29 @@ export async function getCheckoutStatus(
 
   if (!payment) {
     throw new AppError(404, "Payment session not found", "NOT_FOUND");
+  }
+
+  // Fallback verification if webhook has not arrived yet (e.g., localhost without Stripe CLI)
+  if (payment.status === "PENDING") {
+    try {
+      const session = await stripe.checkout.sessions.retrieve(stripeSessionId);
+
+      if (session.payment_status === "paid") {
+        await handleCheckoutCompleted(`verify_${session.id}`, session);
+      } else if (session.status === "expired") {
+        await handleCheckoutExpired(session);
+      }
+
+      const refreshed = await Payment.findById(payment._id)
+        .select("orderId stripeSessionId amount currency status validatedAt")
+        .lean();
+
+      if (refreshed) {
+        payment = refreshed;
+      }
+    } catch {
+      // Keep current DB status if Stripe lookup temporarily fails; next poll retries
+    }
   }
 
   const order = await Order.findById(payment.orderId)
