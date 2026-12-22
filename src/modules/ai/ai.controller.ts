@@ -1,7 +1,8 @@
 import type { Request, Response } from "express";
+import { AppError } from "../../utils/AppError.js";
 import { sendResponse } from "../../utils/sendResponse.js";
-import { recommendProducts } from "./ai.service.js";
-import type { RecommendQueryInput } from "./ai.validation.js";
+import { chatWithCatalog, recommendProducts } from "./ai.service.js";
+import type { ChatRequestInput, RecommendQueryInput } from "./ai.validation.js";
 
 export async function recommendProductsHandler(
   req: Request,
@@ -9,6 +10,20 @@ export async function recommendProductsHandler(
 ): Promise<void> {
   const { query } = req.body as RecommendQueryInput;
   const data = await recommendProducts(query);
+
+  sendResponse(res, { data });
+}
+
+export async function chatProductsHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "Unauthorized", "AUTH_MISSING_TOKEN");
+  }
+
+  const input = req.body as ChatRequestInput;
+  const data = await chatWithCatalog(input, req.user);
 
   sendResponse(res, { data });
 }
