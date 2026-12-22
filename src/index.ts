@@ -12,6 +12,9 @@ import { env } from "./configs/env.js";
 import { globalErrorHandler } from "./middlewares/globalErrorHandler.js";
 import { notFound } from "./middlewares/notFound.js";
 import { categoryRouter } from "./modules/categories/category.route.js";
+import { orderRouter } from "./modules/orders/order.route.js";
+import { stripeWebhookHandler } from "./modules/payments/payment.controller.js";
+import { paymentRouter } from "./modules/payments/payment.route.js";
 import { productRouter } from "./modules/products/product.route.js";
 import { sellerApplicationRouter } from "./modules/seller-applications/sellerApplication.route.js";
 import { uploadRouter } from "./modules/uploads/upload.route.js";
@@ -31,7 +34,6 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: env.JSON_BODY_LIMIT }));
 
 app.use(async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
@@ -46,6 +48,15 @@ app.use(async (_req: Request, res: Response, next: NextFunction): Promise<void> 
     });
   }
 });
+
+// Stripe webhook MUST use express.raw() BEFORE express.json()
+app.post(
+  "/api/payments/webhook",
+  express.raw({ type: "application/json" }),
+  stripeWebhookHandler
+);
+
+app.use(express.json({ limit: env.JSON_BODY_LIMIT }));
 
 app.get("/api/health", (_req: Request, res: Response): void => {
   const dbReady = mongoose.connection.readyState === 1;
@@ -74,6 +85,8 @@ app.use("/api/categories", categoryRouter);
 app.use("/api/products", productRouter);
 app.use("/api/uploads", uploadRouter);
 app.use("/api/seller-applications", sellerApplicationRouter);
+app.use("/api/orders", orderRouter);
+app.use("/api/payments", paymentRouter);
 
 app.use(notFound);
 app.use(globalErrorHandler);
