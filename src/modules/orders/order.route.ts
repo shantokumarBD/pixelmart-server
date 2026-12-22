@@ -1,7 +1,11 @@
 import { Router } from "express";
-import { verifyBuyer, verifyToken } from "../../middlewares/auth.js";
+import { requireRole, verifyBuyer, verifyToken } from "../../middlewares/auth.js";
 import { validateBody } from "../../middlewares/validateRequest.js";
-import { createOrderHandler, previewOrderHandler } from "./order.controller.js";
+import {
+  createOrderHandler,
+  getMyOrdersHandler,
+  previewOrderHandler,
+} from "./order.controller.js";
 import { orderItemsInputSchema } from "./order.validation.js";
 
 const orderRouter = Router();
@@ -20,6 +24,13 @@ orderRouter.post(
   verifyBuyer,
   validateBody(orderItemsInputSchema),
   createOrderHandler
+);
+
+orderRouter.get(
+  "/my",
+  verifyToken,
+  requireRole("BUYER", "SELLER"),
+  getMyOrdersHandler
 );
 
 export { orderRouter };

@@ -3,9 +3,13 @@ import { AppError } from "../../utils/AppError.js";
 import { sendResponse } from "../../utils/sendResponse.js";
 import {
   createOrderWithStripeCheckout,
+  getMyOrders,
   previewOrder,
 } from "./order.service.js";
-import type { OrderItemsInput } from "./order.validation.js";
+import {
+  listOrdersQuerySchema,
+  type OrderItemsInput,
+} from "./order.validation.js";
 
 export async function previewOrderHandler(
   req: Request,
@@ -42,5 +46,26 @@ export async function createOrderHandler(
     statusCode: 201,
     message: "Checkout session created",
     data,
+  });
+}
+
+export async function getMyOrdersHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "Authentication required", "AUTH_MISSING_TOKEN");
+  }
+
+  const parsed = listOrdersQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    throw parsed.error;
+  }
+
+  const result = await getMyOrders(req.user.id, parsed.data);
+
+  sendResponse(res, {
+    data: result.orders,
+    meta: result.meta,
   });
 }

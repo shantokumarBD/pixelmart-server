@@ -11,6 +11,8 @@ import { Payment } from "../../models/payment.model.js";
 import { Product } from "../../models/product.model.js";
 import { User } from "../../models/user.model.js";
 import { AppError } from "../../utils/AppError.js";
+import type { PaymentStatus } from "../../constants/domain.js";
+import type { ListOrdersQuery } from "./order.validation.js";
 
 interface ValidatedCheckoutItem {
   productId: mongoose.Types.ObjectId;
@@ -284,4 +286,41 @@ export async function createOrderWithStripeCheckout(
     await order.save();
     throw error;
   }
+}
+
+export async function getMyOrders(buyerId: string, query: ListOrdersQuery) {
+  const filter: {
+    buyerId: mongoose.Types.ObjectId;
+    paymentStatus?: PaymentStatus;
+  } = {
+    buyerId: new mongoose.Types.ObjectId(buyerId),
+  };
+
+  if (query.status) {
+    filter.paymentStatus = query.status;
+  }
+
+  const skip = (query.page - 1) * query.limit;
+
+  const [orders, total] = await Promise.all([
+    Order.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(query.limit)
+      .select(
+        "_id orderCode subtotal discountAmount finalAmount currency paymentStatus orderStatus paidAt createdAt items.productId items.sellerId items.titleSnapshot items.thumbnailSnapshot items.fileTypeSnapshot items.unitPrice items.quantity items.downloadCount items.lastDownloadedAt"
+      )
+      .lean(),
+    Order.countDocuments(filter),
+  ]);
+
+  return {
+    orders,
+    meta: {
+      page: query.page,
+      limit: query.limit,
+      total,
+      totalPages: Math.ceil(total / query.limit) || 1,
+    },
+  };
 }
