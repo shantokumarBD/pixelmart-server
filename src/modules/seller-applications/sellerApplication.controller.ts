@@ -11,7 +11,13 @@ import {
   listSellerApplicationsQuerySchema,
   type ReviewSellerApplicationInput,
   type SubmitSellerApplicationInput,
+  type SubmitVerificationInput,
 } from "./sellerApplication.validation.js";
+import {
+  listSellerVerifications,
+  reviewSellerVerification,
+  submitSellerVerification,
+} from "./verification.service.js";
 
 export async function getMyApplication(
   req: Request,
@@ -84,6 +90,64 @@ export async function reviewApplication(
       body.action === "APPROVE"
         ? "Seller application approved"
         : "Seller application rejected",
+    data,
+  });
+}
+
+export async function submitVerificationHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "Authentication required", "AUTH_MISSING_TOKEN");
+  }
+
+  const data = await submitSellerVerification(
+    req.user.id,
+    req.body as SubmitVerificationInput
+  );
+
+  sendResponse(res, {
+    statusCode: 201,
+    message: "Verification request submitted for admin review",
+    data,
+  });
+}
+
+export async function getAllVerificationsHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const query = listSellerApplicationsQuerySchema.parse(req.query);
+  const result = await listSellerVerifications(query);
+
+  sendResponse(res, {
+    data: result.verifications,
+    meta: result.meta,
+  });
+}
+
+export async function reviewVerificationHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "Authentication required", "AUTH_MISSING_TOKEN");
+  }
+
+  const sellerId = String(req.params.userId ?? "").trim();
+  if (!sellerId) {
+    throw new AppError(400, "Seller ID is required", "VALIDATION_ERROR");
+  }
+
+  const body = req.body as ReviewSellerApplicationInput;
+  const data = await reviewSellerVerification(sellerId, req.user.id, body);
+
+  sendResponse(res, {
+    message:
+      body.action === "APPROVE"
+        ? "Seller verified badge granted"
+        : "Seller verification rejected",
     data,
   });
 }

@@ -12,7 +12,9 @@ export async function listPublicCreators(limit = 6) {
   })
     .sort({ createdAt: -1 })
     .limit(safeLimit)
-    .select("_id name image bio sellerApplication.storeName createdAt")
+    .select(
+      "_id name image bio sellerApplication.storeName sellerVerification.status createdAt"
+    )
     .lean();
 
   if (sellers.length === 0) return [];
@@ -51,6 +53,7 @@ export async function listPublicCreators(limit = 6) {
       storeName: seller.sellerApplication?.storeName ?? seller.name,
       image: seller.image,
       bio: seller.bio,
+      isVerified: seller.sellerVerification?.status === "APPROVED",
       approvedProducts: stat?.approvedProducts ?? 0,
       totalSales: stat?.totalSales ?? 0,
       averageRating: stat ? Math.round(stat.averageRating * 10) / 10 : 0,
@@ -70,7 +73,7 @@ export async function getPublicSellerProfile(sellerId: string) {
     status: "ACTIVE",
   })
     .select(
-      "_id name image bio sellerApplication.storeName sellerApplication.storeDescription sellerApplication.portfolioUrl createdAt"
+      "_id name image bio sellerApplication.storeName sellerApplication.storeDescription sellerApplication.portfolioUrl sellerVerification.status createdAt"
     )
     .lean();
 
@@ -108,6 +111,7 @@ export async function getPublicSellerProfile(sellerId: string) {
       portfolioUrl: seller.sellerApplication?.portfolioUrl ?? null,
       image: seller.image,
       bio: seller.bio,
+      isVerified: seller.sellerVerification?.status === "APPROVED",
       joinedAt: seller.createdAt,
       approvedProductsCount: products.length,
       totalSales,

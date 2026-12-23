@@ -19,6 +19,16 @@ export interface ISellerApplication {
   reviewedBy: Types.ObjectId | null;
 }
 
+export interface ISellerVerification {
+  documentUrl: string | null;
+  note: string | null;
+  status: SellerApplicationStatus;
+  rejectionReason: string | null;
+  submittedAt: Date | null;
+  reviewedAt: Date | null;
+  reviewedBy: Types.ObjectId | null;
+}
+
 export interface IUser {
   _id: Types.ObjectId;
   name: string;
@@ -31,6 +41,7 @@ export interface IUser {
   bio: string | null;
   wishlist: Types.ObjectId[];
   sellerApplication: ISellerApplication;
+  sellerVerification: ISellerVerification;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,6 +51,24 @@ const sellerApplicationSchema = new Schema<ISellerApplication>(
     storeName: { type: String, default: null },
     storeDescription: { type: String, default: null },
     portfolioUrl: { type: String, default: null },
+    status: {
+      type: String,
+      enum: SELLER_APPLICATION_STATUSES,
+      required: true,
+      default: "NONE",
+    },
+    rejectionReason: { type: String, default: null },
+    submittedAt: { type: Date, default: null },
+    reviewedAt: { type: Date, default: null },
+    reviewedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  },
+  { _id: false }
+);
+
+const sellerVerificationSchema = new Schema<ISellerVerification>(
+  {
+    documentUrl: { type: String, default: null },
+    note: { type: String, default: null },
     status: {
       type: String,
       enum: SELLER_APPLICATION_STATUSES,
@@ -83,6 +112,11 @@ const userSchema = new Schema<IUser>(
       required: true,
       default: () => ({ status: "NONE" }),
     },
+    sellerVerification: {
+      type: sellerVerificationSchema,
+      required: true,
+      default: () => ({ status: "NONE" }),
+    },
   },
   {
     timestamps: true,
@@ -95,6 +129,10 @@ userSchema.index({ role: 1, status: 1 });
 userSchema.index({
   "sellerApplication.status": 1,
   "sellerApplication.submittedAt": -1,
+});
+userSchema.index({
+  "sellerVerification.status": 1,
+  "sellerVerification.submittedAt": -1,
 });
 
 export const User =

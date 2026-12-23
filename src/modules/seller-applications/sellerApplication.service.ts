@@ -10,7 +10,7 @@ import type {
 
 export async function getMySellerApplication(userId: string) {
   const user = await User.findById(userId)
-    .select("_id role sellerApplication")
+    .select("_id role sellerApplication sellerVerification")
     .lean();
 
   if (!user) {
@@ -20,6 +20,7 @@ export async function getMySellerApplication(userId: string) {
   return {
     role: user.role,
     sellerApplication: user.sellerApplication,
+    sellerVerification: user.sellerVerification,
   };
 }
 

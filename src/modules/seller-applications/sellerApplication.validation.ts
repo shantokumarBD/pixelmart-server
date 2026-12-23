@@ -27,6 +27,25 @@ export const submitSellerApplicationSchema = z
   })
   .strict();
 
+export const submitVerificationSchema = z
+  .object({
+    documentUrl: z
+      .string()
+      .trim()
+      .url("Verification document must be a valid URL")
+      .refine(
+        (val) => val.startsWith("https://") || val.startsWith("http://"),
+        "URL must start with http:// or https://"
+      ),
+    note: z
+      .string()
+      .trim()
+      .max(400, "Note cannot exceed 400 characters")
+      .nullable()
+      .optional(),
+  })
+  .strict();
+
 export const reviewSellerApplicationSchema = z
   .object({
     action: z.enum(["APPROVE", "REJECT"]),
@@ -55,6 +74,7 @@ export const listSellerApplicationsQuerySchema = z.object({
 export type SubmitSellerApplicationInput = z.infer<
   typeof submitSellerApplicationSchema
 >;
+export type SubmitVerificationInput = z.infer<typeof submitVerificationSchema>;
 export type ReviewSellerApplicationInput = z.infer<
   typeof reviewSellerApplicationSchema
 >;

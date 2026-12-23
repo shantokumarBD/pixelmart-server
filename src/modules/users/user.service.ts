@@ -5,7 +5,7 @@ import { AppError } from "../../utils/AppError.js";
 import type { ListUsersQuery, UpdateMeInput } from "./user.validation.js";
 
 const USER_PUBLIC_FIELDS =
-  "_id name email image role status phone bio wishlist sellerApplication createdAt";
+  "_id name email image role status phone bio wishlist sellerApplication sellerVerification createdAt";
 
 interface UserFilterQuery {
   role?: UserRole;
