@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { MIN_PRODUCT_PRICE_PAISA } from "../../constants/domain.js";
-import { type ICouponSnapshot } from "../../models/order.model.js";
+import { type ICouponSnapshot, Order } from "../../models/order.model.js";
 import { type IPromoCoupon, User } from "../../models/user.model.js";
 import { AppError } from "../../utils/AppError.js";
 import type { CreateCouponInput } from "./coupon.validation.js";
@@ -121,16 +121,32 @@ export async function deleteAdminCoupon(code: string): Promise<{ code: string }>
 
 export async function validateAndCalculateCoupon(
   rawCode: string,
-  effectiveSubtotal: number
+  effectiveSubtotal: number,
+  buyerId: string
 ): Promise<ICouponSnapshot> {
   const code = rawCode.trim().toUpperCase();
 
-  const admin = await User.findOne({
-    role: "ADMIN",
-    "promoCoupons.code": code,
-  })
-    .select("promoCoupons")
-    .lean();
+  const [admin, alreadyRedeemed] = await Promise.all([
+    User.findOne({
+      role: "ADMIN",
+      "promoCoupons.code": code,
+    })
+      .select("promoCoupons")
+      .lean(),
+    Order.exists({
+      buyerId: new mongoose.Types.ObjectId(buyerId),
+      paymentStatus: "PAID",
+      "couponSnapshot.code": code,
+    }),
+  ]);
+
+  if (alreadyRedeemed) {
+    throw new AppError(
+      400,
+      `You have already redeemed ${code} on a previous order`,
+      "COUPON_ALREADY_USED"
+    );
+  }
 
   const coupon = admin?.promoCoupons?.find((c) => c.code === code);
 

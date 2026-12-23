@@ -13,6 +13,7 @@ import {
 } from "./coupon.validation.js";
 import {
   createOrderWithStripeCheckout,
+  getBuyerProductUpdates,
   getMyOrders,
   previewOrder,
 } from "./order.service.js";
@@ -84,6 +85,18 @@ export async function getMyOrdersHandler(
     data: result.orders,
     meta: result.meta,
   });
+}
+
+export async function getBuyerProductUpdatesHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "Authentication required", "AUTH_MISSING_TOKEN");
+  }
+
+  const updates = await getBuyerProductUpdates(req.user.id);
+  sendResponse(res, { data: updates });
 }
 
 export async function getSellerSalesHandler(

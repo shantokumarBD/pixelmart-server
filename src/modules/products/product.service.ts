@@ -317,6 +317,9 @@ export async function createSellerProduct(
     price: body.price,
     discountPrice: body.discountPrice ?? null,
     tags: body.tags.map((tag) => tag.toLowerCase()),
+    version: body.version ?? "1.0.0",
+    updateNote: null,
+    lastUpdatedAt: null,
     status: "PENDING",
   });
 
@@ -394,6 +397,11 @@ export async function updateSellerProduct(
     body.fileType !== undefined ||
     body.fileSizeBytes !== undefined;
 
+  const hasMeaningfulReleaseUpdate =
+    body.version !== undefined ||
+    body.updateNote !== undefined ||
+    verifiedFileSizeBytes !== undefined;
+
   if (body.title !== undefined) product.title = body.title;
   if (body.shortDescription !== undefined) product.shortDescription = body.shortDescription;
   if (body.fullDescription !== undefined) product.fullDescription = body.fullDescription;
@@ -407,6 +415,11 @@ export async function updateSellerProduct(
   if (body.price !== undefined) product.price = body.price;
   if (body.discountPrice !== undefined) product.discountPrice = body.discountPrice;
   if (body.tags !== undefined) product.tags = body.tags.map((tag) => tag.toLowerCase());
+  if (body.version !== undefined) product.version = body.version;
+  if (body.updateNote !== undefined) product.updateNote = body.updateNote;
+  if (hasMeaningfulReleaseUpdate) {
+    product.lastUpdatedAt = new Date();
+  }
 
   if (needsReapproval) {
     product.status = "PENDING";

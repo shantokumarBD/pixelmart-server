@@ -86,6 +86,7 @@ export const createProductSchema = z
     price: z.number().int().min(MIN_PRODUCT_PRICE_PAISA),
     discountPrice: z.number().int().min(MIN_PRODUCT_PRICE_PAISA).nullable().optional(),
     tags: z.array(z.string().trim().min(1).max(30)).min(1).max(10),
+    version: z.string().trim().min(1).max(24).optional(),
   })
   .strict()
   .refine(
@@ -113,6 +114,14 @@ export const updateProductSchema = z
     price: z.number().int().min(MIN_PRODUCT_PRICE_PAISA).optional(),
     discountPrice: z.number().int().min(MIN_PRODUCT_PRICE_PAISA).nullable().optional(),
     tags: z.array(z.string().trim().min(1).max(30)).min(1).max(10).optional(),
+    version: z.string().trim().min(1).max(24).optional(),
+    updateNote: z
+      .string()
+      .trim()
+      .min(3, "Update note must be at least 3 characters")
+      .max(400, "Update note cannot exceed 400 characters")
+      .nullable()
+      .optional(),
   })
   .strict();
 

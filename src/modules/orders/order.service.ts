@@ -134,7 +134,7 @@ async function loadAndValidateCheckoutProducts(
   const trimmedCoupon = rawCouponCode?.trim();
   const couponSnapshot =
     trimmedCoupon && trimmedCoupon.length > 0
-      ? await validateAndCalculateCoupon(trimmedCoupon, effectiveSubtotal)
+      ? await validateAndCalculateCoupon(trimmedCoupon, effectiveSubtotal, buyerId)
       : null;
 
   const couponDiscountAmount = couponSnapshot?.discountAmount ?? 0;
@@ -373,4 +373,72 @@ export async function getMyOrders(buyerId: string, query: ListOrdersQuery) {
       totalPages: Math.ceil(total / query.limit) || 1,
     },
   };
+}
+
+export async function getBuyerProductUpdates(buyerId: string) {
+  const paidOrders = await Order.find({
+    buyerId: new mongoose.Types.ObjectId(buyerId),
+    paymentStatus: "PAID",
+  })
+    .select("orderCode paidAt createdAt items.productId")
+    .sort({ paidAt: -1 })
+    .lean();
+
+  const purchaseMap = new Map<
+    string,
+    { productId: mongoose.Types.ObjectId; orderCode: string; purchasedAt: Date }
+  >();
+
+  for (const order of paidOrders) {
+    const purchasedAt = order.paidAt ?? order.createdAt;
+    for (const item of order.items) {
+      const key = item.productId.toString();
+      if (!purchaseMap.has(key)) {
+        purchaseMap.set(key, {
+          productId: item.productId,
+          orderCode: order.orderCode,
+          purchasedAt,
+        });
+      }
+    }
+  }
+
+  if (purchaseMap.size === 0) {
+    return [];
+  }
+
+  const products = await Product.find({
+    _id: { $in: Array.from(purchaseMap.values()).map((p) => p.productId) },
+    status: "APPROVED",
+    lastUpdatedAt: { $ne: null },
+  })
+    .select(
+      "_id title slug thumbnailUrl fileType version updateNote lastUpdatedAt"
+    )
+    .sort({ lastUpdatedAt: -1 })
+    .limit(20)
+    .lean();
+
+  return products.map((product) => {
+    const purchase = purchaseMap.get(product._id.toString());
+    const isNewSincePurchase = Boolean(
+      product.lastUpdatedAt &&
+        purchase &&
+        product.lastUpdatedAt.getTime() > purchase.purchasedAt.getTime()
+    );
+
+    return {
+      productId: product._id,
+      title: product.title,
+      slug: product.slug,
+      thumbnailUrl: product.thumbnailUrl,
+      fileType: product.fileType,
+      version: product.version,
+      updateNote: product.updateNote,
+      lastUpdatedAt: product.lastUpdatedAt,
+      orderCode: purchase?.orderCode ?? "",
+      purchasedAt: purchase?.purchasedAt ?? null,
+      isNewSincePurchase,
+    };
+  });
 }

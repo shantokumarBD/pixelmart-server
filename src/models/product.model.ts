@@ -26,6 +26,9 @@ export interface IProduct {
   price: number;
   discountPrice: number | null;
   tags: string[];
+  version: string;
+  updateNote: string | null;
+  lastUpdatedAt: Date | null;
   status: ProductStatus;
   rejectionReason: string | null;
   reviewedBy: Types.ObjectId | null;
@@ -63,6 +66,9 @@ const productSchema = new Schema<IProduct>(
       default: null,
     },
     tags: { type: [String], required: true },
+    version: { type: String, required: true, trim: true, default: "1.0.0" },
+    updateNote: { type: String, trim: true, default: null },
+    lastUpdatedAt: { type: Date, default: null },
     status: {
       type: String,
       enum: PRODUCT_STATUSES,
@@ -93,6 +99,7 @@ productSchema.index({
   averageRating: -1,
 });
 productSchema.index({ sellerId: 1, status: 1, createdAt: -1 });
+productSchema.index({ status: 1, lastUpdatedAt: -1 });
 productSchema.index({ tags: 1 });
 
 export const Product =
