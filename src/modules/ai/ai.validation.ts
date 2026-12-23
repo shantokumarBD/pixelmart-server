@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+export const chatHistoryItemSchema = z
+  .object({
+    role: z.enum(["user", "assistant"]),
+    text: z.string().trim().min(1).max(400),
+  })
+  .strict();
+
 export const recommendQuerySchema = z
   .object({
     query: z
@@ -7,13 +14,7 @@ export const recommendQuerySchema = z
       .trim()
       .min(3, "Please enter at least 3 characters to describe what you need")
       .max(400, "Query cannot exceed 400 characters"),
-  })
-  .strict();
-
-export const chatHistoryItemSchema = z
-  .object({
-    role: z.enum(["user", "assistant"]),
-    text: z.string().trim().min(1).max(400),
+    history: z.array(chatHistoryItemSchema).max(6).default([]),
   })
   .strict();
 
@@ -29,6 +30,6 @@ export const chatRequestSchema = z
   })
   .strict();
 
-export type RecommendQueryInput = z.infer<typeof recommendQuerySchema>;
 export type ChatHistoryItem = z.infer<typeof chatHistoryItemSchema>;
+export type RecommendQueryInput = z.infer<typeof recommendQuerySchema>;
 export type ChatRequestInput = z.infer<typeof chatRequestSchema>;
