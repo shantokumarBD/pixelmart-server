@@ -1,7 +1,8 @@
 import { Router } from "express";
-import { verifyAdmin, verifyToken } from "../../middlewares/auth.js";
+import { verifyAdmin, verifyBuyer, verifyToken } from "../../middlewares/auth.js";
 import { validateBody } from "../../middlewares/validateRequest.js";
 import {
+  addWishlistHandler,
   changeUserRole,
   changeUserStatus,
   getAllUsers,
@@ -9,6 +10,8 @@ import {
   getPublicCreatorsHandler,
   getPublicSellerProfileHandler,
   getSingleUser,
+  getWishlistHandler,
+  removeWishlistHandler,
   updateMe,
 } from "./user.controller.js";
 import {
@@ -25,6 +28,20 @@ userRouter.get("/sellers/:id", getPublicSellerProfileHandler);
 
 userRouter.get("/me", verifyToken, getMe);
 userRouter.patch("/me", verifyToken, validateBody(updateMeSchema), updateMe);
+
+userRouter.get("/me/wishlist", verifyToken, verifyBuyer, getWishlistHandler);
+userRouter.post(
+  "/me/wishlist/:productId",
+  verifyToken,
+  verifyBuyer,
+  addWishlistHandler
+);
+userRouter.delete(
+  "/me/wishlist/:productId",
+  verifyToken,
+  verifyBuyer,
+  removeWishlistHandler
+);
 
 userRouter.get("/", verifyToken, verifyAdmin, getAllUsers);
 userRouter.get("/:id", verifyToken, verifyAdmin, getSingleUser);

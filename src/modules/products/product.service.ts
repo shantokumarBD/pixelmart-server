@@ -166,6 +166,49 @@ export async function listPublicProducts(query: ListProductsQuery): Promise<{
   };
 }
 
+export async function comparePublicProducts(rawIds: string) {
+  const uniqueIds = Array.from(
+    new Set(
+      rawIds
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean)
+    )
+  );
+
+  if (uniqueIds.length === 0 || uniqueIds.length > 3) {
+    throw new AppError(
+      400,
+      "Please select between 1 and 3 products to compare",
+      "VALIDATION_ERROR"
+    );
+  }
+
+  for (const id of uniqueIds) {
+    if (!mongoose.isValidObjectId(id)) {
+      throw new AppError(400, "Invalid product ID in compare list", "VALIDATION_ERROR");
+    }
+  }
+
+  const activeSellerIds = await User.find({
+    role: "SELLER",
+    status: "ACTIVE",
+  }).distinct("_id");
+
+  const products = await Product.find({
+    _id: { $in: uniqueIds.map((id) => new mongoose.Types.ObjectId(id)) },
+    status: "APPROVED",
+    sellerId: { $in: activeSellerIds },
+  })
+    .select("-storageKey")
+    .lean();
+
+  const byId = new Map(products.map((p) => [p._id.toString(), p]));
+  return uniqueIds
+    .map((id) => byId.get(id))
+    .filter((item): item is NonNullable<typeof item> => item !== undefined);
+}
+
 export async function getPublicProductBySlug(slug: string) {
   const product = await Product.findOne({ slug, status: "APPROVED" })
     .select("-storageKey")

@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { AppError } from "../../utils/AppError.js";
 import { sendResponse } from "../../utils/sendResponse.js";
 import {
+  comparePublicProducts,
   createSellerProduct,
   deleteOrArchiveSellerProduct,
   getPublicProductBySlug,
@@ -34,6 +35,16 @@ export async function getPublicProducts(
     data: result.products,
     meta: result.meta,
   });
+}
+
+export async function compareProductsHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  const rawIds = String(req.query.ids ?? "");
+  const data = await comparePublicProducts(rawIds);
+
+  sendResponse(res, { data });
 }
 
 export async function getProductBySlug(

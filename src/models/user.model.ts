@@ -29,6 +29,7 @@ export interface IUser {
   status: UserStatus;
   phone: string | null;
   bio: string | null;
+  wishlist: Types.ObjectId[];
   sellerApplication: ISellerApplication;
   createdAt: Date;
   updatedAt: Date;
@@ -73,6 +74,10 @@ const userSchema = new Schema<IUser>(
     },
     phone: { type: String, default: null },
     bio: { type: String, maxlength: 500, default: null },
+    wishlist: {
+      type: [{ type: Schema.Types.ObjectId, ref: "Product" }],
+      default: [],
+    },
     sellerApplication: {
       type: sellerApplicationSchema,
       required: true,

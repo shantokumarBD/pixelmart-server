@@ -3,6 +3,7 @@ import { requireRole, verifyAdmin, verifyToken } from "../../middlewares/auth.js
 import { validateBody } from "../../middlewares/validateRequest.js";
 import {
   archiveSellerOrAdminProduct,
+  compareProductsHandler,
   createProduct,
   deleteOrArchiveProduct,
   getAdminProducts,
@@ -21,6 +22,7 @@ import {
 const productRouter = Router();
 
 productRouter.get("/", getPublicProducts);
+productRouter.get("/compare", compareProductsHandler);
 productRouter.get("/mine", verifyToken, requireRole("SELLER"), getSellerProducts);
 productRouter.get("/admin", verifyToken, verifyAdmin, getAdminProducts);
 productRouter.get("/:slug", getProductBySlug);

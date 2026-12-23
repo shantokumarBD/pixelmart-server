@@ -2,6 +2,10 @@ import type { Request, Response } from "express";
 import { AppError } from "../../utils/AppError.js";
 import { sendResponse } from "../../utils/sendResponse.js";
 import {
+  getPublicSellerProfile,
+  listPublicCreators,
+} from "./creator.service.js";
+import {
   getUserById,
   listUsers,
   updateUserById,
@@ -14,11 +18,11 @@ import {
   type UpdateUserRoleInput,
   type UpdateUserStatusInput,
 } from "./user.validation.js";
-
 import {
-  getPublicSellerProfile,
-  listPublicCreators,
-} from "./creator.service.js";
+  addToBuyerWishlist,
+  getBuyerWishlist,
+  removeFromBuyerWishlist,
+} from "./wishlist.service.js";
 
 export async function getMe(req: Request, res: Response): Promise<void> {
   if (!req.user) {
@@ -42,6 +46,56 @@ export async function updateMe(req: Request, res: Response): Promise<void> {
   sendResponse(res, {
     message: "Profile updated successfully",
     data: updated,
+  });
+}
+
+export async function getWishlistHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "Authentication required", "AUTH_MISSING_TOKEN");
+  }
+
+  const data = await getBuyerWishlist(req.user.id);
+  sendResponse(res, { data });
+}
+
+export async function addWishlistHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "Authentication required", "AUTH_MISSING_TOKEN");
+  }
+
+  const data = await addToBuyerWishlist(
+    req.user.id,
+    String(req.params.productId ?? "")
+  );
+
+  sendResponse(res, {
+    message: "Added to wishlist",
+    data,
+  });
+}
+
+export async function removeWishlistHandler(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "Authentication required", "AUTH_MISSING_TOKEN");
+  }
+
+  const data = await removeFromBuyerWishlist(
+    req.user.id,
+    String(req.params.productId ?? "")
+  );
+
+  sendResponse(res, {
+    message: "Removed from wishlist",
+    data,
   });
 }
 
