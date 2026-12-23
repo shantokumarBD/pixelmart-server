@@ -18,8 +18,16 @@ const cached: MongooseCache = globalForMongoose.__mongooseCache ?? {
 globalForMongoose.__mongooseCache = cached;
 
 export async function connectDB(): Promise<typeof mongoose> {
-  if (cached.conn && mongoose.connection.readyState === 1) {
+  if (mongoose.connection.readyState === 1 && cached.conn) {
     return cached.conn;
+  }
+
+  if (
+    mongoose.connection.readyState === 0 ||
+    mongoose.connection.readyState === 3
+  ) {
+    cached.conn = null;
+    cached.promise = null;
   }
 
   if (!cached.promise) {
@@ -27,9 +35,12 @@ export async function connectDB(): Promise<typeof mongoose> {
       .connect(env.MONGODB_URI, {
         dbName: env.MONGODB_DB_NAME,
         bufferCommands: false,
-        serverSelectionTimeoutMS: 5000,
+        family: 4,
+        serverSelectionTimeoutMS: 15000,
+        connectTimeoutMS: 15000,
       })
       .catch((error: unknown) => {
+        cached.conn = null;
         cached.promise = null;
         throw error;
       });
