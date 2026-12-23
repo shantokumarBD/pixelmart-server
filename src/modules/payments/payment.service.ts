@@ -6,6 +6,7 @@ import type { PaymentStatus } from "../../constants/domain.js";
 import { Order } from "../../models/order.model.js";
 import { Payment, type IStripeDetails } from "../../models/payment.model.js";
 import { Product } from "../../models/product.model.js";
+import { User } from "../../models/user.model.js";
 import { AppError } from "../../utils/AppError.js";
 import type { ListPaymentsQuery } from "./payment.validation.js";
 
@@ -126,6 +127,17 @@ async function handleCheckoutCompleted(
           { session: dbSession }
         );
       }
+
+      if (updatedOrder.couponSnapshot?.code) {
+        await User.updateOne(
+          {
+            role: "ADMIN",
+            "promoCoupons.code": updatedOrder.couponSnapshot.code,
+          },
+          { $inc: { "promoCoupons.$.usedCount": 1 } },
+          { session: dbSession }
+        );
+      }
     });
   } finally {
     await dbSession.endSession();
@@ -224,7 +236,7 @@ export async function getCheckoutStatus(
 
   const order = await Order.findById(payment.orderId)
     .select(
-      "orderCode subtotal discountAmount finalAmount currency paymentStatus orderStatus paidAt items.productId items.titleSnapshot items.thumbnailSnapshot items.fileTypeSnapshot items.unitPrice"
+      "orderCode subtotal discountAmount finalAmount couponSnapshot currency paymentStatus orderStatus paidAt items.productId items.titleSnapshot items.thumbnailSnapshot items.fileTypeSnapshot items.unitPrice"
     )
     .lean();
 

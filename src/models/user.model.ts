@@ -29,6 +29,18 @@ export interface ISellerVerification {
   reviewedBy: Types.ObjectId | null;
 }
 
+export interface IPromoCoupon {
+  code: string;
+  discountPercent: number;
+  minSubtotal: number;
+  maxDiscountAmount: number | null;
+  maxUses: number | null;
+  usedCount: number;
+  expiresAt: Date | null;
+  isActive: boolean;
+  createdAt: Date;
+}
+
 export interface IUser {
   _id: Types.ObjectId;
   name: string;
@@ -42,6 +54,7 @@ export interface IUser {
   wishlist: Types.ObjectId[];
   sellerApplication: ISellerApplication;
   sellerVerification: ISellerVerification;
+  promoCoupons: IPromoCoupon[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -83,6 +96,21 @@ const sellerVerificationSchema = new Schema<ISellerVerification>(
   { _id: false }
 );
 
+const promoCouponSchema = new Schema<IPromoCoupon>(
+  {
+    code: { type: String, required: true, uppercase: true, trim: true },
+    discountPercent: { type: Number, required: true, min: 1, max: 80 },
+    minSubtotal: { type: Number, required: true, default: 0, min: 0 },
+    maxDiscountAmount: { type: Number, default: null },
+    maxUses: { type: Number, default: null },
+    usedCount: { type: Number, required: true, default: 0, min: 0 },
+    expiresAt: { type: Date, default: null },
+    isActive: { type: Boolean, required: true, default: true },
+    createdAt: { type: Date, required: true, default: () => new Date() },
+  },
+  { _id: false }
+);
+
 const userSchema = new Schema<IUser>(
   {
     name: { type: String, required: true, trim: true },
@@ -117,6 +145,10 @@ const userSchema = new Schema<IUser>(
       required: true,
       default: () => ({ status: "NONE" }),
     },
+    promoCoupons: {
+      type: [promoCouponSchema],
+      default: [],
+    },
   },
   {
     timestamps: true,
@@ -134,6 +166,7 @@ userSchema.index({
   "sellerVerification.status": 1,
   "sellerVerification.submittedAt": -1,
 });
+userSchema.index({ "promoCoupons.code": 1 });
 
 export const User =
   (mongoose.models.User as mongoose.Model<IUser> | undefined) ??

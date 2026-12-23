@@ -25,6 +25,12 @@ export interface IOrderItem {
   lastDownloadedAt: Date | null;
 }
 
+export interface ICouponSnapshot {
+  code: string;
+  discountPercent: number;
+  discountAmount: number;
+}
+
 export interface IOrder {
   _id: Types.ObjectId;
   orderCode: string;
@@ -34,6 +40,7 @@ export interface IOrder {
   subtotal: number;
   discountAmount: number;
   finalAmount: number;
+  couponSnapshot: ICouponSnapshot | null;
   currency: string;
   paymentStatus: PaymentStatus;
   orderStatus: OrderStatus;
@@ -69,6 +76,15 @@ const orderItemSchema = new Schema<IOrderItem>(
   { _id: false }
 );
 
+const couponSnapshotSchema = new Schema<ICouponSnapshot>(
+  {
+    code: { type: String, required: true, uppercase: true, trim: true },
+    discountPercent: { type: Number, required: true },
+    discountAmount: { type: Number, required: true },
+  },
+  { _id: false }
+);
+
 const orderSchema = new Schema<IOrder>(
   {
     orderCode: { type: String, required: true },
@@ -78,6 +94,7 @@ const orderSchema = new Schema<IOrder>(
     subtotal: { type: Number, required: true },
     discountAmount: { type: Number, required: true, default: 0 },
     finalAmount: { type: Number, required: true },
+    couponSnapshot: { type: couponSnapshotSchema, default: null },
     currency: { type: String, required: true, default: "BDT" },
     paymentStatus: {
       type: String,

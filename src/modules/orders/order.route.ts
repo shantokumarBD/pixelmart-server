@@ -6,12 +6,17 @@ import {
   verifyToken,
 } from "../../middlewares/auth.js";
 import { validateBody } from "../../middlewares/validateRequest.js";
+import { createCouponSchema } from "./coupon.validation.js";
 import {
+  createCouponHandler,
   createOrderHandler,
+  deleteCouponHandler,
   getAdminOrdersHandler,
   getMyOrdersHandler,
   getSellerSalesHandler,
+  listCouponsHandler,
   previewOrderHandler,
+  toggleCouponHandler,
 } from "./order.controller.js";
 import { orderItemsInputSchema } from "./order.validation.js";
 
@@ -48,5 +53,29 @@ orderRouter.get(
 );
 
 orderRouter.get("/admin", verifyToken, verifyAdmin, getAdminOrdersHandler);
+
+orderRouter.get("/coupons", verifyToken, verifyAdmin, listCouponsHandler);
+
+orderRouter.post(
+  "/coupons",
+  verifyToken,
+  verifyAdmin,
+  validateBody(createCouponSchema),
+  createCouponHandler
+);
+
+orderRouter.patch(
+  "/coupons/:code/toggle",
+  verifyToken,
+  verifyAdmin,
+  toggleCouponHandler
+);
+
+orderRouter.delete(
+  "/coupons/:code",
+  verifyToken,
+  verifyAdmin,
+  deleteCouponHandler
+);
 
 export { orderRouter };

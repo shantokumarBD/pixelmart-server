@@ -13,6 +13,11 @@ export const orderItemsInputSchema = z
       .array(objectIdSchema)
       .min(1, "Select at least one product")
       .max(20, "Maximum 20 products per order"),
+    couponCode: z
+      .string()
+      .trim()
+      .max(24, "Coupon code cannot exceed 24 characters")
+      .optional(),
   })
   .strict();
 

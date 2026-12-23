@@ -5,13 +5,14 @@ import { stripe } from "../../configs/stripe.js";
 import {
   PLATFORM_COMMISSION_RATE,
   type DigitalFileType,
+  type PaymentStatus,
 } from "../../constants/domain.js";
-import { Order } from "../../models/order.model.js";
+import { type ICouponSnapshot, Order } from "../../models/order.model.js";
 import { Payment } from "../../models/payment.model.js";
 import { Product } from "../../models/product.model.js";
 import { User } from "../../models/user.model.js";
 import { AppError } from "../../utils/AppError.js";
-import type { PaymentStatus } from "../../constants/domain.js";
+import { validateAndCalculateCoupon } from "./coupon.service.js";
 import type { ListOrdersQuery } from "./order.validation.js";
 
 interface ValidatedCheckoutItem {
@@ -31,8 +32,11 @@ interface ValidatedCheckoutItem {
 interface ValidatedCheckoutData {
   items: ValidatedCheckoutItem[];
   subtotal: number;
+  itemDiscountAmount: number;
+  couponDiscountAmount: number;
   discountAmount: number;
   finalAmount: number;
+  couponSnapshot: ICouponSnapshot | null;
 }
 
 function createOrderCode(): string {
@@ -43,7 +47,8 @@ function createOrderCode(): string {
 
 async function loadAndValidateCheckoutProducts(
   buyerId: string,
-  rawProductIds: string[]
+  rawProductIds: string[],
+  rawCouponCode?: string
 ): Promise<ValidatedCheckoutData> {
   const uniqueIds = Array.from(new Set(rawProductIds));
   const objectIds = uniqueIds.map((id) => new mongoose.Types.ObjectId(id));
@@ -93,7 +98,7 @@ async function loadAndValidateCheckoutProducts(
   }
 
   let subtotal = 0;
-  let discountAmount = 0;
+  let itemDiscountAmount = 0;
 
   const items: ValidatedCheckoutItem[] = products.map((product) => {
     const regularPrice = product.price;
@@ -103,7 +108,7 @@ async function loadAndValidateCheckoutProducts(
         : product.price;
 
     subtotal += regularPrice;
-    discountAmount += regularPrice - effectivePrice;
+    itemDiscountAmount += regularPrice - effectivePrice;
 
     const commissionAmount = Math.round(
       effectivePrice * PLATFORM_COMMISSION_RATE
@@ -125,11 +130,24 @@ async function loadAndValidateCheckoutProducts(
     };
   });
 
+  const effectiveSubtotal = subtotal - itemDiscountAmount;
+  const trimmedCoupon = rawCouponCode?.trim();
+  const couponSnapshot =
+    trimmedCoupon && trimmedCoupon.length > 0
+      ? await validateAndCalculateCoupon(trimmedCoupon, effectiveSubtotal)
+      : null;
+
+  const couponDiscountAmount = couponSnapshot?.discountAmount ?? 0;
+  const discountAmount = itemDiscountAmount + couponDiscountAmount;
+
   return {
     items,
     subtotal,
+    itemDiscountAmount,
+    couponDiscountAmount,
     discountAmount,
     finalAmount: subtotal - discountAmount,
+    couponSnapshot,
   };
 }
 
@@ -176,8 +194,16 @@ async function expireConflictingPendingOrders(
   ]);
 }
 
-export async function previewOrder(buyerId: string, rawProductIds: string[]) {
-  const checkout = await loadAndValidateCheckoutProducts(buyerId, rawProductIds);
+export async function previewOrder(
+  buyerId: string,
+  rawProductIds: string[],
+  rawCouponCode?: string
+) {
+  const checkout = await loadAndValidateCheckoutProducts(
+    buyerId,
+    rawProductIds,
+    rawCouponCode
+  );
 
   return {
     items: checkout.items.map((item) => ({
@@ -189,8 +215,11 @@ export async function previewOrder(buyerId: string, rawProductIds: string[]) {
       unitPrice: item.unitPrice,
     })),
     subtotal: checkout.subtotal,
+    itemDiscountAmount: checkout.itemDiscountAmount,
+    couponDiscountAmount: checkout.couponDiscountAmount,
     discountAmount: checkout.discountAmount,
     finalAmount: checkout.finalAmount,
+    appliedCoupon: checkout.couponSnapshot,
     currency: "BDT",
   };
 }
@@ -198,9 +227,14 @@ export async function previewOrder(buyerId: string, rawProductIds: string[]) {
 export async function createOrderWithStripeCheckout(
   buyerId: string,
   buyerEmail: string,
-  rawProductIds: string[]
+  rawProductIds: string[],
+  rawCouponCode?: string
 ) {
-  const checkout = await loadAndValidateCheckoutProducts(buyerId, rawProductIds);
+  const checkout = await loadAndValidateCheckoutProducts(
+    buyerId,
+    rawProductIds,
+    rawCouponCode
+  );
   const productObjectIds = checkout.items.map((item) => item.productId);
 
   await expireConflictingPendingOrders(buyerId, productObjectIds);
@@ -227,6 +261,7 @@ export async function createOrderWithStripeCheckout(
     subtotal: checkout.subtotal,
     discountAmount: checkout.discountAmount,
     finalAmount: checkout.finalAmount,
+    couponSnapshot: checkout.couponSnapshot,
     currency: "BDT",
     paymentStatus: "PENDING",
     orderStatus: "PENDING",
@@ -236,6 +271,19 @@ export async function createOrderWithStripeCheckout(
   const frontendBase = env.FRONTEND_URL.replace(/\/+$/, "");
 
   try {
+    let stripeDiscounts: Array<{ coupon: string }> | undefined;
+
+    if (checkout.couponSnapshot && checkout.couponDiscountAmount > 0) {
+      const stripeCoupon = await stripe.coupons.create({
+        amount_off: checkout.couponDiscountAmount,
+        currency: "bdt",
+        duration: "once",
+        max_redemptions: 1,
+        name: checkout.couponSnapshot.code,
+      });
+      stripeDiscounts = [{ coupon: stripeCoupon.id }];
+    }
+
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
       customer_email: buyerEmail,
@@ -250,6 +298,7 @@ export async function createOrderWithStripeCheckout(
           },
         },
       })),
+      ...(stripeDiscounts ? { discounts: stripeDiscounts } : {}),
       metadata: {
         orderId: order._id.toString(),
         buyerId,
@@ -278,6 +327,7 @@ export async function createOrderWithStripeCheckout(
       subtotal: order.subtotal,
       discountAmount: order.discountAmount,
       finalAmount: order.finalAmount,
+      appliedCoupon: order.couponSnapshot,
       currency: order.currency,
     };
   } catch (error: unknown) {
@@ -308,7 +358,7 @@ export async function getMyOrders(buyerId: string, query: ListOrdersQuery) {
       .skip(skip)
       .limit(query.limit)
       .select(
-        "_id orderCode subtotal discountAmount finalAmount currency paymentStatus orderStatus paidAt createdAt items.productId items.sellerId items.titleSnapshot items.thumbnailSnapshot items.fileTypeSnapshot items.unitPrice items.quantity items.downloadCount items.lastDownloadedAt"
+        "_id orderCode subtotal discountAmount finalAmount couponSnapshot currency paymentStatus orderStatus paidAt createdAt items.productId items.sellerId items.titleSnapshot items.thumbnailSnapshot items.fileTypeSnapshot items.unitPrice items.quantity items.downloadCount items.lastDownloadedAt"
       )
       .lean(),
     Order.countDocuments(filter),
