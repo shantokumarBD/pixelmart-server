@@ -36,6 +36,7 @@ export async function connectDB(): Promise<typeof mongoose> {
         dbName: env.MONGODB_DB_NAME,
         bufferCommands: false,
         family: 4,
+        autoSelectFamily: false,
         serverSelectionTimeoutMS: 15000,
         connectTimeoutMS: 15000,
       })
