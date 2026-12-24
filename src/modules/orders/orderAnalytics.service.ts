@@ -52,6 +52,7 @@ export async function getSellerSales(sellerId: string, query: ListOrdersQuery) {
       titleSnapshot: string;
       thumbnailSnapshot: string;
       fileTypeSnapshot: string;
+      quantity: number;
       unitPrice: number;
       commissionAmount: number;
       sellerNetAmount: number;
@@ -73,6 +74,7 @@ export async function getSellerSales(sellerId: string, query: ListOrdersQuery) {
           titleSnapshot: "$items.titleSnapshot",
           thumbnailSnapshot: "$items.thumbnailSnapshot",
           fileTypeSnapshot: "$items.fileTypeSnapshot",
+          quantity: "$items.quantity",
           unitPrice: "$items.unitPrice",
           commissionAmount: "$items.commissionAmount",
           sellerNetAmount: "$items.sellerNetAmount",
