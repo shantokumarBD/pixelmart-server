@@ -15,8 +15,32 @@ function maskEmail(email: string): string {
 }
 
 export async function getSellerSales(sellerId: string, query: ListOrdersQuery) {
+  if (query.status && query.status !== "PAID") {
+    return {
+      sales: [],
+      meta: {
+        page: query.page,
+        limit: query.limit,
+        total: 0,
+        totalPages: 1,
+      },
+    };
+  }
+
   const sellerObjectId = new mongoose.Types.ObjectId(sellerId);
   const skip = (query.page - 1) * query.limit;
+
+  const itemMatch: Record<string, unknown> = {
+    "items.sellerId": sellerObjectId,
+  };
+
+  if (query.search) {
+    const safeRegex = new RegExp(escapeRegex(query.search), "i");
+    itemMatch.$or = [
+      { orderCode: safeRegex },
+      { "items.titleSnapshot": safeRegex },
+    ];
+  }
 
   const [rows, countResult] = await Promise.all([
     Order.aggregate<{
@@ -34,7 +58,7 @@ export async function getSellerSales(sellerId: string, query: ListOrdersQuery) {
     }>([
       { $match: { paymentStatus: "PAID" } },
       { $unwind: "$items" },
-      { $match: { "items.sellerId": sellerObjectId } },
+      { $match: itemMatch },
       { $sort: { paidAt: -1 } },
       { $skip: skip },
       { $limit: query.limit },
@@ -58,7 +82,7 @@ export async function getSellerSales(sellerId: string, query: ListOrdersQuery) {
     Order.aggregate<{ total: number }>([
       { $match: { paymentStatus: "PAID" } },
       { $unwind: "$items" },
-      { $match: { "items.sellerId": sellerObjectId } },
+      { $match: itemMatch },
       { $count: "total" },
     ]),
   ]);

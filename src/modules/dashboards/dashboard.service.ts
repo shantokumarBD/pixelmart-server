@@ -121,7 +121,9 @@ export async function getSellerDashboard(sellerId: string) {
         $group: {
           _id: null,
           totalSales: { $sum: "$items.quantity" },
-          grossRevenue: { $sum: "$items.unitPrice" },
+          grossRevenue: {
+            $sum: { $add: ["$items.commissionAmount", "$items.sellerNetAmount"] },
+          },
           platformFee: { $sum: "$items.commissionAmount" },
           netEarnings: { $sum: "$items.sellerNetAmount" },
         },
@@ -145,7 +147,9 @@ export async function getSellerDashboard(sellerId: string) {
         $group: {
           _id: { $dateToString: { format: "%Y-%m", date: "$paidAt" } },
           sales: { $sum: "$items.quantity" },
-          grossRevenue: { $sum: "$items.unitPrice" },
+          grossRevenue: {
+            $sum: { $add: ["$items.commissionAmount", "$items.sellerNetAmount"] },
+          },
           netEarnings: { $sum: "$items.sellerNetAmount" },
         },
       },
@@ -299,13 +303,19 @@ export async function getAdminDashboard() {
       paidOrders: number;
     }>([
       { $match: { paymentStatus: "PAID" } },
-      { $unwind: "$items" },
+      {
+        $project: {
+          finalAmount: 1,
+          orderCommission: { $sum: "$items.commissionAmount" },
+          orderSellerNet: { $sum: "$items.sellerNetAmount" },
+        },
+      },
       {
         $group: {
           _id: null,
-          totalRevenue: { $sum: "$items.unitPrice" },
-          platformCommission: { $sum: "$items.commissionAmount" },
-          sellerPayouts: { $sum: "$items.sellerNetAmount" },
+          totalRevenue: { $sum: "$finalAmount" },
+          platformCommission: { $sum: "$orderCommission" },
+          sellerPayouts: { $sum: "$orderSellerNet" },
           paidOrders: { $sum: 1 },
         },
       },
