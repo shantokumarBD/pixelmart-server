@@ -12,6 +12,7 @@ import {
   createOrderHandler,
   deleteCouponHandler,
   getAdminOrdersHandler,
+  getBuyerProductUpdatesHandler,
   getMyOrdersHandler,
   getSellerSalesHandler,
   listCouponsHandler,
@@ -43,6 +44,13 @@ orderRouter.get(
   verifyToken,
   requireRole("BUYER", "SELLER"),
   getMyOrdersHandler
+);
+
+orderRouter.get(
+  "/updates",
+  verifyToken,
+  requireRole("BUYER", "SELLER"),
+  getBuyerProductUpdatesHandler
 );
 
 orderRouter.get(

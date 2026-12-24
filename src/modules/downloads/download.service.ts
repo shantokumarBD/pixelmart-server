@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { createSignedRawDownloadUrl } from "../../configs/cloudinary.js";
 import { Order } from "../../models/order.model.js";
+import { Product } from "../../models/product.model.js";
 import { AppError } from "../../utils/AppError.js";
 
 export async function getRecentDownloads(userId: string, limit: number) {
@@ -77,6 +78,20 @@ export async function generatePaidDownloadLink(
     throw new AppError(404, "Product not found in this order", "NOT_FOUND");
   }
 
+  const latestProduct = await Product.findById(matchedItem.productId)
+    .select("storageKey status fileType")
+    .lean();
+
+  const resolvedStorageKey =
+    latestProduct && latestProduct.status === "APPROVED"
+      ? latestProduct.storageKey
+      : matchedItem.storageKeySnapshot;
+
+  const resolvedFileType =
+    latestProduct && latestProduct.status === "APPROVED"
+      ? latestProduct.fileType
+      : matchedItem.fileTypeSnapshot;
+
   const now = new Date();
   await Order.updateOne(
     {
@@ -91,16 +106,13 @@ export async function generatePaidDownloadLink(
     }
   );
 
-  const downloadUrl = createSignedRawDownloadUrl(
-    matchedItem.storageKeySnapshot,
-    120
-  );
+  const downloadUrl = createSignedRawDownloadUrl(resolvedStorageKey, 120);
 
   return {
     downloadUrl,
     expiresInSeconds: 120,
     fileName: matchedItem.titleSnapshot,
-    fileType: matchedItem.fileTypeSnapshot,
+    fileType: resolvedFileType,
     downloadCount: matchedItem.downloadCount + 1,
     lastDownloadedAt: now.toISOString(),
   };
