@@ -12,6 +12,7 @@ import { Payment } from "../../models/payment.model.js";
 import { Product } from "../../models/product.model.js";
 import { User } from "../../models/user.model.js";
 import { AppError } from "../../utils/AppError.js";
+import { expireOrSyncStripeSession } from "../payments/payment.service.js";
 import { validateAndCalculateCoupon } from "./coupon.service.js";
 import type { ListOrdersQuery } from "./order.validation.js";
 
@@ -37,6 +38,10 @@ interface ValidatedCheckoutData {
   discountAmount: number;
   finalAmount: number;
   couponSnapshot: ICouponSnapshot | null;
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function createOrderCode(): string {
@@ -66,15 +71,17 @@ async function loadAndValidateCheckoutProducts(
     );
   }
 
-  const sellerIds = products.map((p) => p.sellerId);
-  const blockedSellers = await User.find({
-    _id: { $in: sellerIds },
-    status: "BLOCKED",
-  })
-    .select("_id")
-    .lean();
+  const uniqueSellerIds = Array.from(
+    new Set(products.map((p) => p.sellerId.toString()))
+  ).map((id) => new mongoose.Types.ObjectId(id));
 
-  if (blockedSellers.length > 0) {
+  const activeSellerCount = await User.countDocuments({
+    _id: { $in: uniqueSellerIds },
+    role: "SELLER",
+    status: "ACTIVE",
+  });
+
+  if (activeSellerCount !== uniqueSellerIds.length) {
     throw new AppError(
       400,
       "One or more selected products are currently unavailable",
@@ -100,7 +107,7 @@ async function loadAndValidateCheckoutProducts(
   let subtotal = 0;
   let itemDiscountAmount = 0;
 
-  const items: ValidatedCheckoutItem[] = products.map((product) => {
+  const baseItems = products.map((product) => {
     const regularPrice = product.price;
     const effectivePrice =
       product.discountPrice !== null && product.discountPrice < product.price
@@ -109,11 +116,6 @@ async function loadAndValidateCheckoutProducts(
 
     subtotal += regularPrice;
     itemDiscountAmount += regularPrice - effectivePrice;
-
-    const commissionAmount = Math.round(
-      effectivePrice * PLATFORM_COMMISSION_RATE
-    );
-    const sellerNetAmount = effectivePrice - commissionAmount;
 
     return {
       productId: product._id,
@@ -124,9 +126,6 @@ async function loadAndValidateCheckoutProducts(
       storageKeySnapshot: product.storageKey,
       regularPrice,
       unitPrice: effectivePrice,
-      commissionRate: PLATFORM_COMMISSION_RATE,
-      commissionAmount,
-      sellerNetAmount,
     };
   });
 
@@ -139,6 +138,35 @@ async function loadAndValidateCheckoutProducts(
 
   const couponDiscountAmount = couponSnapshot?.discountAmount ?? 0;
   const discountAmount = itemDiscountAmount + couponDiscountAmount;
+
+  // Allocate coupon discount proportionally across items so commission + sellerNet === finalAmount
+  let remainingCouponDiscount = couponDiscountAmount;
+  const items: ValidatedCheckoutItem[] = baseItems.map((item, index) => {
+    let itemCouponShare = 0;
+    if (couponDiscountAmount > 0 && effectiveSubtotal > 0) {
+      if (index === baseItems.length - 1) {
+        itemCouponShare = remainingCouponDiscount;
+      } else {
+        itemCouponShare = Math.round(
+          (item.unitPrice / effectiveSubtotal) * couponDiscountAmount
+        );
+        remainingCouponDiscount -= itemCouponShare;
+      }
+    }
+
+    const netPaidForItem = Math.max(0, item.unitPrice - itemCouponShare);
+    const commissionAmount = Math.round(
+      netPaidForItem * PLATFORM_COMMISSION_RATE
+    );
+    const sellerNetAmount = netPaidForItem - commissionAmount;
+
+    return {
+      ...item,
+      commissionRate: PLATFORM_COMMISSION_RATE,
+      commissionAmount,
+      sellerNetAmount,
+    };
+  });
 
   return {
     items,
@@ -153,13 +181,22 @@ async function loadAndValidateCheckoutProducts(
 
 async function expireConflictingPendingOrders(
   buyerId: string,
-  productIds: mongoose.Types.ObjectId[]
+  productIds: mongoose.Types.ObjectId[],
+  normalizedCouponCode?: string
 ): Promise<void> {
   const buyerObjectId = new mongoose.Types.ObjectId(buyerId);
+
+  const conflictCondition: Array<Record<string, unknown>> = [
+    { "items.productId": { $in: productIds } },
+  ];
+  if (normalizedCouponCode) {
+    conflictCondition.push({ "couponSnapshot.code": normalizedCouponCode });
+  }
+
   const staleOrders = await Order.find({
     buyerId: buyerObjectId,
     paymentStatus: "PENDING",
-    "items.productId": { $in: productIds },
+    $or: conflictCondition,
   })
     .select("_id")
     .lean();
@@ -174,24 +211,46 @@ async function expireConflictingPendingOrders(
     status: "PENDING",
   }).lean();
 
+  const expirableOrderIds: mongoose.Types.ObjectId[] = [];
+  let syncedPaidConflict = false;
+
   for (const payment of stalePayments) {
-    try {
-      await stripe.checkout.sessions.expire(payment.stripeSessionId);
-    } catch {
-      // Session may already be expired on Stripe's side
+    const state = await expireOrSyncStripeSession(payment.stripeSessionId);
+    if (state === "PAID") {
+      syncedPaidConflict = true;
+    } else {
+      expirableOrderIds.push(payment.orderId);
     }
   }
 
-  await Promise.all([
-    Payment.updateMany(
-      { orderId: { $in: staleOrderIds }, status: "PENDING" },
-      { $set: { status: "CANCELLED" } }
-    ),
-    Order.updateMany(
-      { _id: { $in: staleOrderIds }, paymentStatus: "PENDING" },
-      { $set: { paymentStatus: "CANCELLED", orderStatus: "CANCELLED" } }
-    ),
-  ]);
+  // Also cancel orphan pending orders that had no payment doc (e.g. failed session creation)
+  const paymentOrderSet = new Set(stalePayments.map((p) => p.orderId.toString()));
+  for (const order of staleOrders) {
+    if (!paymentOrderSet.has(order._id.toString())) {
+      expirableOrderIds.push(order._id);
+    }
+  }
+
+  if (expirableOrderIds.length > 0) {
+    await Promise.all([
+      Payment.updateMany(
+        { orderId: { $in: expirableOrderIds }, status: "PENDING" },
+        { $set: { status: "CANCELLED" } }
+      ),
+      Order.updateMany(
+        { _id: { $in: expirableOrderIds }, paymentStatus: "PENDING" },
+        { $set: { paymentStatus: "CANCELLED", orderStatus: "CANCELLED" } }
+      ),
+    ]);
+  }
+
+  if (syncedPaidConflict) {
+    throw new AppError(
+      409,
+      "An earlier checkout already completed payment. Please refresh your purchases.",
+      "ALREADY_PURCHASED"
+    );
+  }
 }
 
 export async function previewOrder(
@@ -230,14 +289,22 @@ export async function createOrderWithStripeCheckout(
   rawProductIds: string[],
   rawCouponCode?: string
 ) {
+  const productObjectIds = Array.from(new Set(rawProductIds)).map(
+    (id) => new mongoose.Types.ObjectId(id)
+  );
+  const normalizedCouponCode = rawCouponCode?.trim().toUpperCase() || undefined;
+
+  await expireConflictingPendingOrders(
+    buyerId,
+    productObjectIds,
+    normalizedCouponCode
+  );
+
   const checkout = await loadAndValidateCheckoutProducts(
     buyerId,
     rawProductIds,
     rawCouponCode
   );
-  const productObjectIds = checkout.items.map((item) => item.productId);
-
-  await expireConflictingPendingOrders(buyerId, productObjectIds);
 
   const order = await Order.create({
     orderCode: createOrderCode(),
@@ -339,15 +406,20 @@ export async function createOrderWithStripeCheckout(
 }
 
 export async function getMyOrders(buyerId: string, query: ListOrdersQuery) {
-  const filter: {
-    buyerId: mongoose.Types.ObjectId;
-    paymentStatus?: PaymentStatus;
-  } = {
+  const filter: Record<string, unknown> = {
     buyerId: new mongoose.Types.ObjectId(buyerId),
   };
 
   if (query.status) {
     filter.paymentStatus = query.status;
+  }
+
+  if (query.search) {
+    const safeRegex = { $regex: escapeRegex(query.search), $options: "i" };
+    filter.$or = [
+      { orderCode: safeRegex },
+      { "items.titleSnapshot": safeRegex },
+    ];
   }
 
   const skip = (query.page - 1) * query.limit;

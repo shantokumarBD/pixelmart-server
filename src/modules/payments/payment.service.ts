@@ -61,7 +61,7 @@ async function handleCheckoutCompleted(
   const existingPayment = await Payment.findOne({
     stripeSessionId: session.id,
   })
-    .select("_id orderId amount status")
+    .select("_id orderId amount currency status")
     .lean();
 
   if (!existingPayment || existingPayment.status !== "PENDING") {
@@ -73,6 +73,13 @@ async function handleCheckoutCompleted(
     session.amount_total !== existingPayment.amount
   ) {
     throw new AppError(400, "Payment amount mismatch", "VALIDATION_ERROR");
+  }
+
+  if (
+    session.currency &&
+    session.currency.toUpperCase() !== existingPayment.currency.toUpperCase()
+  ) {
+    throw new AppError(400, "Payment currency mismatch", "VALIDATION_ERROR");
   }
 
   const paymentIntentId =
@@ -121,22 +128,56 @@ async function handleCheckoutCompleted(
       }
 
       for (const item of updatedOrder.items) {
-        await Product.updateOne(
-          { _id: item.productId },
-          { $inc: { totalSales: 1 } },
-          { session: dbSession }
-        );
+        const alreadyPurchasedEarlier = await Order.exists({
+          _id: { $ne: updatedOrder._id },
+          buyerId: updatedOrder.buyerId,
+          paymentStatus: "PAID",
+          "items.productId": item.productId,
+        }).session(dbSession);
+
+        if (!alreadyPurchasedEarlier) {
+          await Product.updateOne(
+            { _id: item.productId },
+            { $inc: { totalSales: 1 } },
+            { session: dbSession }
+          );
+        }
       }
 
       if (updatedOrder.couponSnapshot?.code) {
-        await User.updateOne(
-          {
-            role: "ADMIN",
-            "promoCoupons.code": updatedOrder.couponSnapshot.code,
-          },
-          { $inc: { "promoCoupons.$.usedCount": 1 } },
-          { session: dbSession }
+        const couponCode = updatedOrder.couponSnapshot.code;
+        const adminWithCoupon = await User.findOne({
+          role: "ADMIN",
+          "promoCoupons.code": couponCode,
+        })
+          .select("promoCoupons")
+          .session(dbSession)
+          .lean();
+
+        const coupon = adminWithCoupon?.promoCoupons?.find(
+          (c) => c.code === couponCode
         );
+
+        if (
+          coupon &&
+          (coupon.maxUses === null || coupon.usedCount < coupon.maxUses)
+        ) {
+          await User.updateOne(
+            {
+              role: "ADMIN",
+              promoCoupons: {
+                $elemMatch: {
+                  code: couponCode,
+                  ...(coupon.maxUses !== null
+                    ? { usedCount: { $lt: coupon.maxUses } }
+                    : {}),
+                },
+              },
+            },
+            { $inc: { "promoCoupons.$.usedCount": 1 } },
+            { session: dbSession }
+          );
+        }
       }
     });
   } finally {
@@ -161,6 +202,52 @@ async function handleCheckoutExpired(
     { _id: updatedPayment.orderId, paymentStatus: "PENDING" },
     { $set: { paymentStatus: "FAILED", orderStatus: "FAILED" } }
   );
+}
+
+/**
+ * Verifies a pending Stripe Checkout session before expiring it so a race
+ * between payment completion and cancellation/re-checkout never strands a paid order.
+ */
+export async function expireOrSyncStripeSession(
+  stripeSessionId: string
+): Promise<"PAID" | "EXPIRED"> {
+  let session: Stripe.Checkout.Session;
+
+  try {
+    session = await stripe.checkout.sessions.retrieve(stripeSessionId);
+  } catch {
+    throw new AppError(
+      502,
+      "Could not verify payment session with Stripe. Please retry.",
+      "STRIPE_ERROR"
+    );
+  }
+
+  if (session.payment_status === "paid") {
+    await handleCheckoutCompleted(`verify_${session.id}`, session);
+    return "PAID";
+  }
+
+  if (session.status === "open") {
+    try {
+      await stripe.checkout.sessions.expire(stripeSessionId);
+    } catch {
+      const latest = await stripe.checkout.sessions.retrieve(stripeSessionId);
+      if (latest.payment_status === "paid") {
+        await handleCheckoutCompleted(`verify_${latest.id}`, latest);
+        return "PAID";
+      }
+      if (latest.status === "open") {
+        throw new AppError(
+          502,
+          "Could not cancel active Stripe session. Please retry.",
+          "STRIPE_ERROR"
+        );
+      }
+    }
+  }
+
+  return "EXPIRED";
 }
 
 export async function handleStripeWebhook(
@@ -279,10 +366,13 @@ export async function cancelPendingPayment(
     );
   }
 
-  try {
-    await stripe.checkout.sessions.expire(stripeSessionId);
-  } catch {
-    // Session may already be expired or completed on Stripe
+  const sessionState = await expireOrSyncStripeSession(stripeSessionId);
+  if (sessionState === "PAID") {
+    throw new AppError(
+      409,
+      "Payment was already completed on Stripe",
+      "INVALID_STATE_TRANSITION"
+    );
   }
 
   const updatedPayment = await Payment.findOneAndUpdate(
