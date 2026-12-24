@@ -21,8 +21,8 @@ function escapeRegex(value: string): string {
 
 function getSortOrder(sort: ListProductsQuery["sort"]): Record<string, 1 | -1> {
   if (sort === "popular") return { totalSales: -1, createdAt: -1 };
-  if (sort === "price-low") return { price: 1, createdAt: -1 };
-  if (sort === "price-high") return { price: -1, createdAt: -1 };
+  if (sort === "price-low") return { effectivePrice: 1, createdAt: -1 };
+  if (sort === "price-high") return { effectivePrice: -1, createdAt: -1 };
   return { createdAt: -1 };
 }
 
@@ -67,18 +67,41 @@ export async function listPublicProducts(query: ListProductsQuery): Promise<{
   products: unknown[];
   meta: PaginationMeta;
 }> {
-  const filter: Record<string, unknown> = { status: "APPROVED" };
-  const andConditions: Record<string, unknown>[] = [];
+  const emptyResult = {
+    products: [],
+    meta: {
+      page: query.page,
+      limit: query.limit,
+      total: 0,
+      totalPages: 0,
+    },
+  };
 
-  // Hide products from blocked sellers
-  const blockedSellerIds = await User.find({ status: "BLOCKED" }).distinct("_id");
-  if (blockedSellerIds.length > 0) {
-    filter.sellerId = { $nin: blockedSellerIds };
+  const [activeSellerIds, activeCategoryIds] = await Promise.all([
+    User.find({ role: "SELLER", status: "ACTIVE" }).distinct("_id"),
+    Category.find({ isActive: true }).distinct("_id"),
+  ]);
+
+  if (activeSellerIds.length === 0 || activeCategoryIds.length === 0) {
+    return emptyResult;
   }
+
+  const filter: Record<string, unknown> = {
+    status: "APPROVED",
+    sellerId: { $in: activeSellerIds },
+  };
+  const andConditions: Record<string, unknown>[] = [];
 
   if (query.category) {
     if (mongoose.isValidObjectId(query.category)) {
-      filter.categoryId = new mongoose.Types.ObjectId(query.category);
+      const requestedCategoryId = new mongoose.Types.ObjectId(query.category);
+      const isCategoryActive = activeCategoryIds.some((id) =>
+        id.equals(requestedCategoryId)
+      );
+      if (!isCategoryActive) {
+        return emptyResult;
+      }
+      filter.categoryId = requestedCategoryId;
     } else {
       const categoryDoc = await Category.findOne({
         slug: query.category.toLowerCase(),
@@ -88,19 +111,13 @@ export async function listPublicProducts(query: ListProductsQuery): Promise<{
         .lean();
 
       if (!categoryDoc) {
-        return {
-          products: [],
-          meta: {
-            page: query.page,
-            limit: query.limit,
-            total: 0,
-            totalPages: 0,
-          },
-        };
+        return emptyResult;
       }
 
       filter.categoryId = categoryDoc._id;
     }
+  } else {
+    filter.categoryId = { $in: activeCategoryIds };
   }
 
   if (query.fileType) {
@@ -144,14 +161,29 @@ export async function listPublicProducts(query: ListProductsQuery): Promise<{
 
   const skip = (query.page - 1) * query.limit;
   const sortOrder = getSortOrder(query.sort);
+  const needsEffectivePriceSort =
+    query.sort === "price-low" || query.sort === "price-high";
 
   const [products, total] = await Promise.all([
-    Product.find(filter)
-      .sort(sortOrder)
-      .skip(skip)
-      .limit(query.limit)
-      .select("-storageKey")
-      .lean(),
+    needsEffectivePriceSort
+      ? Product.aggregate([
+          { $match: filter },
+          {
+            $addFields: {
+              effectivePrice: { $ifNull: ["$discountPrice", "$price"] },
+            },
+          },
+          { $sort: sortOrder },
+          { $skip: skip },
+          { $limit: query.limit },
+          { $project: { storageKey: 0, effectivePrice: 0 } },
+        ])
+      : Product.find(filter)
+          .sort(sortOrder)
+          .skip(skip)
+          .limit(query.limit)
+          .select("-storageKey")
+          .lean(),
     Product.countDocuments(filter),
   ]);
 
@@ -218,11 +250,19 @@ export async function getPublicProductBySlug(slug: string) {
     throw new AppError(404, "Product not found", "NOT_FOUND");
   }
 
-  const seller = await User.findById(product.sellerId)
-    .select("status image bio")
-    .lean();
+  const [seller, category] = await Promise.all([
+    User.findById(product.sellerId).select("role status image bio").lean(),
+    Category.findOne({ _id: product.categoryId, isActive: true })
+      .select("_id")
+      .lean(),
+  ]);
 
-  if (!seller || seller.status === "BLOCKED") {
+  if (
+    !seller ||
+    seller.role !== "SELLER" ||
+    seller.status !== "ACTIVE" ||
+    !category
+  ) {
     throw new AppError(404, "Product not found", "NOT_FOUND");
   }
 
@@ -348,6 +388,14 @@ export async function updateSellerProduct(
 
   if (product.sellerId.toString() !== sellerId) {
     throw new AppError(403, "You do not own this product", "FORBIDDEN_OWNERSHIP");
+  }
+
+  if (product.status === "ARCHIVED") {
+    throw new AppError(
+      400,
+      "Archived products cannot be edited or resubmitted",
+      "INVALID_STATE_TRANSITION"
+    );
   }
 
   const nextPrice = body.price ?? product.price;

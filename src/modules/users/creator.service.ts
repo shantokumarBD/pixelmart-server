@@ -25,7 +25,7 @@ export async function listPublicCreators(limit = 6) {
     _id: mongoose.Types.ObjectId;
     approvedProducts: number;
     totalSales: number;
-    averageRating: number;
+    averageRating: number | null;
   }>([
     {
       $match: {
@@ -38,7 +38,11 @@ export async function listPublicCreators(limit = 6) {
         _id: "$sellerId",
         approvedProducts: { $sum: 1 },
         totalSales: { $sum: "$totalSales" },
-        averageRating: { $avg: "$averageRating" },
+        averageRating: {
+          $avg: {
+            $cond: [{ $gt: ["$reviewCount", 0] }, "$averageRating", null],
+          },
+        },
       },
     },
   ]);
@@ -56,7 +60,10 @@ export async function listPublicCreators(limit = 6) {
       isVerified: seller.sellerVerification?.status === "APPROVED",
       approvedProducts: stat?.approvedProducts ?? 0,
       totalSales: stat?.totalSales ?? 0,
-      averageRating: stat ? Math.round(stat.averageRating * 10) / 10 : 0,
+      averageRating:
+        stat?.averageRating !== null && stat?.averageRating !== undefined
+          ? Math.round(stat.averageRating * 10) / 10
+          : 0,
       joinedAt: seller.createdAt,
     };
   });
