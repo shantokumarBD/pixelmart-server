@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { Category } from "../../models/category.model.js";
+import { Product } from "../../models/product.model.js";
 import { AppError } from "../../utils/AppError.js";
 import type {
   CreateCategoryInput,
@@ -69,6 +70,13 @@ export async function updateCategoryInDB(
 
   if (!updated) {
     throw new AppError(404, "Category not found", "NOT_FOUND");
+  }
+
+  if (body.name !== undefined) {
+    await Product.updateMany(
+      { categoryId: updated._id },
+      { $set: { categoryName: updated.name } }
+    );
   }
 
   return updated;
