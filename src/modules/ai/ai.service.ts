@@ -10,9 +10,27 @@ import type { ChatHistoryItem, ChatRequestInput } from "./ai.validation.js";
 
 const ACTION_TYPES = [
   "NONE",
+  "NAVIGATE_HOME",
+  "NAVIGATE_ABOUT",
+  "NAVIGATE_CONTACT",
+  "NAVIGATE_EXPLORE",
   "NAVIGATE_PRODUCT",
   "ADD_TO_CART",
+  "REMOVE_FROM_CART",
+  "ADD_TO_WISHLIST",
+  "REMOVE_FROM_WISHLIST",
   "GO_CHECKOUT",
+] as const;
+
+const GUEST_ACTION_TYPES = [
+  "NONE",
+  "NAVIGATE_HOME",
+  "NAVIGATE_ABOUT",
+  "NAVIGATE_CONTACT",
+  "NAVIGATE_EXPLORE",
+  "NAVIGATE_PRODUCT",
+  "ADD_TO_CART",
+  "REMOVE_FROM_CART",
 ] as const;
 
 export type ChatActionType = (typeof ACTION_TYPES)[number];
@@ -36,7 +54,7 @@ const geminiRecommendEnvelopeSchema = z.object({
   recommendations: geminiMatchListSchema.default([]),
   action: z
     .object({
-      type: z.enum(["NONE", "NAVIGATE_PRODUCT", "ADD_TO_CART"]),
+      type: z.enum(GUEST_ACTION_TYPES),
       productId: z.string().optional(),
     })
     .default({ type: "NONE" }),
@@ -111,6 +129,15 @@ let cachedWorkingModel: string | null = null;
 
 function looksLikeCardNumber(text: string): boolean {
   return /\d(?:[\s-]?\d){12,18}/.test(text);
+}
+
+function isPageNavigationAction(type: ChatActionType): boolean {
+  return (
+    type === "NAVIGATE_HOME" ||
+    type === "NAVIGATE_ABOUT" ||
+    type === "NAVIGATE_CONTACT" ||
+    type === "NAVIGATE_EXPLORE"
+  );
 }
 
 function toSafeResponseProduct(product: DbCatalogProduct): PublicAiProduct {
@@ -340,18 +367,28 @@ async function callGeminiJson<T>(
 
 function resolveGuestAction(
   rawAction: {
-    type: "NONE" | "NAVIGATE_PRODUCT" | "ADD_TO_CART";
+    type: (typeof GUEST_ACTION_TYPES)[number];
     productId?: string;
   },
   productMap: Map<string, DbCatalogProduct>
 ): ChatAction {
-  if (rawAction.type === "NONE" || !rawAction.productId) {
+  if (rawAction.type === "NONE") {
     return { type: "NONE" };
   }
+
+  if (isPageNavigationAction(rawAction.type)) {
+    return { type: rawAction.type };
+  }
+
+  if (!rawAction.productId) {
+    return { type: "NONE" };
+  }
+
   const found = productMap.get(rawAction.productId);
   if (!found) {
     return { type: "NONE" };
   }
+
   return {
     type: rawAction.type,
     productId: found._id.toString(),
@@ -388,8 +425,8 @@ export async function recommendProducts(
       "2. Analyze ONLY the live Catalog JSON provided below (never invent products or prices).",
       "3. Use Recent Conversation History to resolve follow-ups like 'eta ki', 'details dew', 'details page niye jaw'.",
       "4. Keep replyText scannable: start with 1 short intro line, and format product details, features, or specs as clean bullet points starting with '• ' separated by newlines (\\n).",
-      "5. Include the matched product(s) in recommendations (or leave [] for vague greetings while asking a clarifying question).",
-      "6. Set action.type = 'NAVIGATE_PRODUCT' with productId whenever the user asks to open/go to a product's details page (e.g. 'details page amke niye jaw', 'open product page'). Set action.type = 'ADD_TO_CART' with productId when asked to add a product to cart. Otherwise 'NONE'.",
+      "5. Include the matched product(s) in recommendations (or leave [] for greetings, page navigation, or clarifying questions).",
+      "6. Supported action.type values: 'NAVIGATE_HOME' (home page), 'NAVIGATE_ABOUT' (about page), 'NAVIGATE_CONTACT' (contact page), 'NAVIGATE_EXPLORE' (explore products page), 'NAVIGATE_PRODUCT' (with productId), 'ADD_TO_CART' (with productId), 'REMOVE_FROM_CART' (with productId), or 'NONE'.",
       "7. Write replyText and each reason in the user's requested language style.",
       'Respond ONLY with raw JSON: {"replyText":"...","recommendations":[{"productId":"...","reason":"..."}],"action":{"type":"NONE","productId":"..."}}',
       `Recent Conversation History: ${JSON.stringify(history.slice(-6))}`,
@@ -525,6 +562,10 @@ function enforceActionRules(
     return { action: { type: "NONE" }, replyText };
   }
 
+  if (isPageNavigationAction(rawAction.type)) {
+    return { action: { type: rawAction.type }, replyText };
+  }
+
   if (rawAction.type === "NAVIGATE_PRODUCT") {
     if (!matchedProduct) {
       return { action: { type: "NONE" }, replyText };
@@ -543,19 +584,32 @@ function enforceActionRules(
   if (user.role !== "BUYER") {
     return {
       action: { type: "NONE" },
-      replyText: `${replyText}\n\nNote: Your account role is ${user.role}. Only Buyer accounts can purchase products on PixelMart.`,
+      replyText: `${replyText}\n\nNote: Your account role is ${user.role}. Only Buyer accounts can manage cart or wishlist actions on PixelMart.`,
     };
   }
 
-  if (matchedProduct && ownedProductIds.has(matchedProduct._id.toString())) {
+  const requiresProduct =
+    rawAction.type === "ADD_TO_CART" ||
+    rawAction.type === "REMOVE_FROM_CART" ||
+    rawAction.type === "ADD_TO_WISHLIST" ||
+    rawAction.type === "REMOVE_FROM_WISHLIST";
+
+  if (requiresProduct && !matchedProduct) {
+    return { action: { type: "NONE" }, replyText };
+  }
+
+  const isPurchaseAction =
+    rawAction.type === "ADD_TO_CART" || rawAction.type === "GO_CHECKOUT";
+
+  if (
+    isPurchaseAction &&
+    matchedProduct &&
+    ownedProductIds.has(matchedProduct._id.toString())
+  ) {
     return {
       action: { type: "NONE" },
       replyText: `${replyText}\n\nNote: You already own "${matchedProduct.title}". You can download it from Dashboard > My Purchases.`,
     };
-  }
-
-  if (rawAction.type === "ADD_TO_CART" && !matchedProduct) {
-    return { action: { type: "NONE" }, replyText };
   }
 
   return {
@@ -609,8 +663,8 @@ export async function chatWithCatalog(input: ChatRequestInput, user: AuthUser) {
       "4. Analyze ONLY the live Catalog JSON below (including detailsSummary, priceBdt, ratings, sales). Never invent products, stats, or prices.",
       "5. If the user's message is vague or incomplete, keep comparedProductIds as [] and ask a short clarifying question.",
       "6. Never ask for or accept credit/debit card numbers.",
-      "7. Include up to 3 relevant product IDs in comparedProductIds when recommending or comparing.",
-      "8. Set action.type = 'NAVIGATE_PRODUCT' with productId whenever the user asks to open/visit a product page (e.g. 'details page niye jaw', 'open it'); 'ADD_TO_CART' with productId when asked to add to cart; 'GO_CHECKOUT' when asked to buy/checkout; otherwise 'NONE'.",
+      "7. Include up to 3 relevant product IDs in comparedProductIds when recommending or comparing (leave [] for pure page navigation like home/about/contact).",
+      "8. Supported action.type values: 'NAVIGATE_HOME' (home page), 'NAVIGATE_ABOUT' (about page), 'NAVIGATE_CONTACT' (contact page), 'NAVIGATE_EXPLORE' (explore products page), 'NAVIGATE_PRODUCT' (with productId), 'ADD_TO_CART' (with productId), 'REMOVE_FROM_CART' (with productId), 'ADD_TO_WISHLIST' (with productId), 'REMOVE_FROM_WISHLIST' (with productId), 'GO_CHECKOUT', or 'NONE'.",
       'Respond ONLY with raw JSON: {"replyText":"...","comparedProductIds":["..."],"action":{"type":"NONE","productId":"..."}}',
       `Current product page slug: ${JSON.stringify(input.currentProductSlug ?? null)}`,
       `Conversation history: ${JSON.stringify(recentHistory)}`,
