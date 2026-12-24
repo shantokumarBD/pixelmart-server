@@ -57,7 +57,7 @@ productRouter.patch(
 productRouter.delete(
   "/:id",
   verifyToken,
-  requireRole("SELLER"),
+  requireRole("SELLER", "ADMIN"),
   deleteOrArchiveProduct
 );
 

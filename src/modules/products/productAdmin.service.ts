@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import type { ProductStatus, UserRole } from "../../constants/domain.js";
+import { Order } from "../../models/order.model.js";
 import { Product } from "../../models/product.model.js";
 import { AppError } from "../../utils/AppError.js";
 import type { PaginationMeta } from "../../utils/sendResponse.js";
@@ -127,4 +128,29 @@ export async function archiveProduct(
   await product.save();
 
   return Product.findById(product._id).select("-storageKey").lean();
+}
+
+export async function deleteOrArchiveAdminProduct(
+  productId: string
+): Promise<{ action: "DELETED" | "ARCHIVED"; productId: string }> {
+  assertValidProductId(productId);
+
+  const product = await Product.findById(productId);
+  if (!product) {
+    throw new AppError(404, "Product not found", "NOT_FOUND");
+  }
+
+  const hasPaidOrder = await Order.exists({
+    "items.productId": product._id,
+    paymentStatus: "PAID",
+  });
+
+  if (hasPaidOrder) {
+    product.status = "ARCHIVED";
+    await product.save();
+    return { action: "ARCHIVED", productId };
+  }
+
+  await Product.deleteOne({ _id: product._id });
+  return { action: "DELETED", productId };
 }

@@ -12,6 +12,7 @@ import {
 } from "./product.service.js";
 import {
   archiveProduct,
+  deleteOrArchiveAdminProduct,
   listAdminProducts,
   moderateProduct,
 } from "./productAdmin.service.js";
@@ -202,7 +203,11 @@ export async function deleteOrArchiveProduct(
     throw new AppError(400, "Product ID is required", "VALIDATION_ERROR");
   }
 
-  const result = await deleteOrArchiveSellerProduct(id, req.user.id);
+  const result =
+    req.user.role === "ADMIN"
+      ? await deleteOrArchiveAdminProduct(id)
+      : await deleteOrArchiveSellerProduct(id, req.user.id);
+
   const message =
     result.action === "ARCHIVED"
       ? "Product archived because it has paid orders"
