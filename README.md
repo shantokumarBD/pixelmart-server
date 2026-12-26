@@ -1,6 +1,6 @@
 # PixelMart Server — Express 5 & MongoDB Marketplace API
 
-REST API backend for **PixelMart**, powering catalog filtering, product moderation, Stripe Checkout & webhook verification, promo coupons, signed Cloudinary private asset downloads, verified buyer reviews, role dashboards, and Google Gemini AI shopping recommendations.
+REST API backend for **PixelMart**, powering catalog filtering, product moderation, Stripe Checkout & webhook verification, promo coupons, signed Cloudinary private asset downloads, verified buyer reviews, role dashboards, and Google Gemini AI shopping recommendations & catalog assistant.
 
 - **Live Server API URL:** https://pixelmart-server.vercel.app
 - **Live Client Web App:** https://pixelmart-client.vercel.app
@@ -27,12 +27,19 @@ flowchart LR
     SV --> AI["Google Gemini Flash Discovery"]
 ```
 
+### How Better Auth Sessions Are Verified by Express
+- Next.js authenticates browser users via **Better Auth** (MongoDB Adapter) and keeps session cookies same-origin on `pixelmart-client`.
+- On server-side Server Components and Server Actions, `authFetch()` mints a short-lived (`10m`) `HS256` JWT (`sub`, `exp`) signed with the shared `JWT_SECRET` using `jose`.
+- `verifyToken` middleware in Express verifies the `Authorization: Bearer <jwt>` signature and expiry via `jose`, extracts `sub`, loads the live `User` document from MongoDB, and enforces live `role` and `status` (`BLOCKED` -> `403 ACCOUNT_BLOCKED`). Role and ownership checks are always resolved server-side from MongoDB—never from client payloads.
+
 ### Core Safeguards
-- **Zero In-Memory Auth State:** Every protected request verifies the `Authorization: Bearer <jwt>` signature via `jose` and loads the live user from MongoDB (`role` & `status` are never trusted from token claims).
 - **Stripe Raw Body Ordering:** `POST /api/payments/webhook` mounts `express.raw({ type: "application/json" })` **before** `express.json()`, preserving the exact payload signature for `stripe.webhooks.constructEvent()`.
 - **MongoDB Cold-Start Resilience:** Connection pooling and promises are cached on `globalThis` (`src/configs/db.ts`) with `bufferCommands: false`; middleware returns `503 DB_UNAVAILABLE` if Atlas is unreachable.
 - **Uniform Error Envelope:** All errors flow to `globalErrorHandler` (`src/middlewares/globalErrorHandler.ts`) returning `{ success: false, message, code, details }` with zero stack traces or secret leaks.
 - **Deliverable Privacy:** `storageKey` and `storageKeySnapshot` are stripped from all public/list projections and only signed into a `120s` Cloudinary URL after verifying `order.buyerId === userId` and `paymentStatus === "PAID"`.
+- **AI Role & Guest Gating (`src/modules/ai/`):**
+  - `POST /api/ai/recommend` (Guest): Only returns approved catalog suggestions, product details, and public/filtered Explore navigation; Cart, Wishlist, Compare, Checkout, Orders, and Promo Coupons return `action: { type: "REQUIRE_AUTH", lockedFeature }` with unlock prompts.
+  - `POST /api/ai/chat` (`verifyToken`): Enriches Gemini prompts with verified live MongoDB buyer context (`ownedIds`, `wishlistIds`, active `promoCoupons`, product `version` / `updateNote`, `cartProductIds`) plus server-validated `NAVIGATE_EXPLORE` (`exploreParams`) and `NAVIGATE_COMPARE` actions, while blocking 13–19 digit card numbers.
 
 ---
 
