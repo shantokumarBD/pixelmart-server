@@ -11,19 +11,20 @@ import { connectDB } from "./configs/db.js";
 import { env } from "./configs/env.js";
 import { globalErrorHandler } from "./middlewares/globalErrorHandler.js";
 import { notFound } from "./middlewares/notFound.js";
+import { generalApiLimiter } from "./middlewares/rateLimiter.js";
+import { aiRouter } from "./modules/ai/ai.route.js";
 import { categoryRouter } from "./modules/categories/category.route.js";
+import { dashboardRouter } from "./modules/dashboards/dashboard.route.js";
+import { downloadRouter } from "./modules/downloads/download.route.js";
 import { orderRouter } from "./modules/orders/order.route.js";
 import { stripeWebhookHandler } from "./modules/payments/payment.controller.js";
 import { paymentRouter } from "./modules/payments/payment.route.js";
 import { productRouter } from "./modules/products/product.route.js";
+import { reviewRouter } from "./modules/reviews/review.route.js";
 import { sellerApplicationRouter } from "./modules/seller-applications/sellerApplication.route.js";
 import { uploadRouter } from "./modules/uploads/upload.route.js";
 import { userRouter } from "./modules/users/user.route.js";
 import { sendResponse } from "./utils/sendResponse.js";
-import { downloadRouter } from "./modules/downloads/download.route.js";
-import { reviewRouter } from "./modules/reviews/review.route.js";
-import { dashboardRouter } from "./modules/dashboards/dashboard.route.js";
-import { aiRouter } from "./modules/ai/ai.route.js";
 
 type HelmetMiddleware = (options?: Readonly<HelmetOptions>) => RequestHandler;
 const helmet = helmetImport as unknown as HelmetMiddleware;
@@ -83,6 +84,8 @@ app.get("/api/health", (_req: Request, res: Response): void => {
     },
   });
 });
+
+app.use("/api", generalApiLimiter);
 
 app.use("/api/users", userRouter);
 app.use("/api/categories", categoryRouter);
