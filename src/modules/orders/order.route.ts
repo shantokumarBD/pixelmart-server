@@ -5,6 +5,7 @@ import {
   verifyBuyer,
   verifyToken,
 } from "../../middlewares/auth.js";
+import { sensitiveActionLimiter } from "../../middlewares/rateLimiter.js";
 import { validateBody } from "../../middlewares/validateRequest.js";
 import { createCouponSchema } from "./coupon.validation.js";
 import {
@@ -27,6 +28,7 @@ orderRouter.post(
   "/preview",
   verifyToken,
   verifyBuyer,
+  sensitiveActionLimiter,
   validateBody(orderItemsInputSchema),
   previewOrderHandler
 );
@@ -35,6 +37,7 @@ orderRouter.post(
   "/",
   verifyToken,
   verifyBuyer,
+  sensitiveActionLimiter,
   validateBody(orderItemsInputSchema),
   createOrderHandler
 );

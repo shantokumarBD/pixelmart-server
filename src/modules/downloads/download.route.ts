@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireRole, verifyToken } from "../../middlewares/auth.js";
+import { sensitiveActionLimiter } from "../../middlewares/rateLimiter.js";
 import {
   getRecentDownloadsHandler,
   requestDownloadHandler,
@@ -18,6 +19,7 @@ downloadRouter.post(
   "/:orderId/:productId",
   verifyToken,
   requireRole("BUYER", "SELLER"),
+  sensitiveActionLimiter,
   requestDownloadHandler
 );
 

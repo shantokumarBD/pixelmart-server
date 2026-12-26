@@ -35,6 +35,7 @@ flowchart LR
 ### Core Safeguards
 - **Stripe Raw Body Ordering:** `POST /api/payments/webhook` mounts `express.raw({ type: "application/json" })` **before** `express.json()`, preserving the exact payload signature for `stripe.webhooks.constructEvent()`.
 - **MongoDB Cold-Start Resilience:** Connection pooling and promises are cached on `globalThis` (`src/configs/db.ts`) with `bufferCommands: false`; middleware returns `503 DB_UNAVAILABLE` if Atlas is unreachable.
+- **Layered Rate Limiting (`src/middlewares/rateLimiter.ts`):** Enforces burst limits across `/api/*` (`120/min`), guest AI recommendations (`15/min`), authenticated AI chat (`25/min/user`), and sensitive order/upload/download actions (`20/min/user`) returning `429 RATE_LIMITED`, while exempting Stripe webhooks and `/api/health`.
 - **Uniform Error Envelope:** All errors flow to `globalErrorHandler` (`src/middlewares/globalErrorHandler.ts`) returning `{ success: false, message, code, details }` with zero stack traces or secret leaks.
 - **Deliverable Privacy:** `storageKey` and `storageKeySnapshot` are stripped from all public/list projections and only signed into a `120s` Cloudinary URL after verifying `order.buyerId === userId` and `paymentStatus === "PAID"`.
 - **AI Role & Guest Gating (`src/modules/ai/`):**
@@ -90,6 +91,7 @@ stateDiagram-v2
 | Package | Version | Purpose |
 | :--- | :--- | :--- |
 | `express` | `^5.3.0` | HTTP server, routing, and native async error propagation |
+| `express-rate-limit` | `^8.7.6` | Request rate limiting across API, AI, checkout, upload, and download routes |
 | `mongoose` | `^9.12.3` | MongoDB ODM schemas, transactions, indexes, and aggregations |
 | `zod` | `^4.6.7` | Strict `.strict()` request body, query, and environment validation |
 | `jose` | `^6.3.1` | Stateless `HS256` JWT verification for cross-service auth |
