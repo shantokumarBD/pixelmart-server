@@ -8,8 +8,9 @@ export async function recommendProductsHandler(
   req: Request,
   res: Response
 ): Promise<void> {
-  const { query, history } = req.body as RecommendQueryInput;
-  const data = await recommendProducts(query, history);
+  const { query, history, currentProductSlug } =
+    req.body as RecommendQueryInput;
+  const data = await recommendProducts(query, history, currentProductSlug);
 
   sendResponse(res, { data });
 }

@@ -12,9 +12,10 @@ export const recommendQuerySchema = z
     query: z
       .string()
       .trim()
-      .min(3, "Please enter at least 3 characters to describe what you need")
+      .min(2, "Please enter at least 2 characters to describe what you need")
       .max(400, "Query cannot exceed 400 characters"),
     history: z.array(chatHistoryItemSchema).max(6).default([]),
+    currentProductSlug: z.string().trim().max(160).optional(),
   })
   .strict();
 
@@ -27,6 +28,7 @@ export const chatRequestSchema = z
       .max(400, "Message cannot exceed 400 characters"),
     history: z.array(chatHistoryItemSchema).max(10).default([]),
     currentProductSlug: z.string().trim().max(160).optional(),
+    cartProductIds: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
   })
   .strict();
 
