@@ -147,6 +147,7 @@ export async function listPublicProducts(query: ListProductsQuery): Promise<{
       $or: [
         { title: regex },
         { shortDescription: regex },
+        { fullDescription: regex },
         { sellerName: regex },
         { categoryName: regex },
         { tags: regex },
